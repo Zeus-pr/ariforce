@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { bootTarget } from './auth-boot.ts';
+import { authBootScript, bootTarget } from './auth-boot.ts';
 
 describe('bootTarget', () => {
   it('sends a visitor with no stored profile to sign-in and keeps the path', () => {
@@ -17,6 +17,10 @@ describe('bootTarget', () => {
     assert.equal(bootTarget('/sign-up', '', false), null);
     assert.equal(bootTarget('/invite', '', false), null);
     assert.equal(bootTarget('/forgot-password', '', false), null);
+    assert.equal(bootTarget('/privacy', '', false), null);
+    assert.equal(bootTarget('/account-deletion', '', false), null);
+    assert.match(authBootScript, /p==="\/privacy"/);
+    assert.match(authBootScript, /p==="\/account-deletion"/);
     assert.equal(bootTarget('/sign-in', '', true), null);
   });
 });

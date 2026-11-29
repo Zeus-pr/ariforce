@@ -14,7 +14,7 @@ export function migrateLegacySession() {
   }
 }
 
-const PUBLIC_PATHS = ['/sign-up', '/invite', '/forgot-password'];
+const PUBLIC_PATHS = ['/sign-up', '/invite', '/forgot-password', '/privacy', '/account-deletion'];
 
 function isPublic(pathname: string) {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -42,4 +42,4 @@ export function bootTarget(pathname: string, search: string, hasUserId: boolean)
  * Runs before first paint. Signed-out visitors go to /sign-in. A stored role is ignored, including
  * previewRole, so editing localStorage cannot open another role's pages.
  */
-export const authBootScript = `(function(){try{var p=location.pathname,s=null;try{var o=localStorage.getItem("${LEGACY_SESSION_KEY}");if(o!==null){if(localStorage.getItem("${SESSION_KEY}")===null)localStorage.setItem("${SESSION_KEY}",o);localStorage.removeItem("${LEGACY_SESSION_KEY}")}s=JSON.parse(localStorage.getItem("${SESSION_KEY}")||"null")}catch(e){}var ok=!!(s&&s.userId),pub=p==="/sign-up"||p.indexOf("/sign-up/")===0||p==="/invite"||p.indexOf("/invite/")===0||p==="/forgot-password"||p.indexOf("/forgot-password/")===0,si=p==="/sign-in"||p.indexOf("/sign-in/")===0,to=null;if(!pub&&!ok&&!si){to="/sign-in"+(p!=="/"?"?next="+encodeURIComponent(p+location.search):"")}if(to&&to!==p){document.documentElement.style.visibility="hidden";location.replace(to)}}catch(e){}})();`;
+export const authBootScript = `(function(){try{var p=location.pathname,s=null;try{var o=localStorage.getItem("${LEGACY_SESSION_KEY}");if(o!==null){if(localStorage.getItem("${SESSION_KEY}")===null)localStorage.setItem("${SESSION_KEY}",o);localStorage.removeItem("${LEGACY_SESSION_KEY}")}s=JSON.parse(localStorage.getItem("${SESSION_KEY}")||"null")}catch(e){}var ok=!!(s&&s.userId),pub=${PUBLIC_PATHS.map((path) => `p==="${path}"||p.indexOf("${path}/")===0`).join('||')},si=p==="/sign-in"||p.indexOf("/sign-in/")===0,to=null;if(!pub&&!ok&&!si){to="/sign-in"+(p!=="/"?"?next="+encodeURIComponent(p+location.search):"")}if(to&&to!==p){document.documentElement.style.visibility="hidden";location.replace(to)}}catch(e){}})();`;
