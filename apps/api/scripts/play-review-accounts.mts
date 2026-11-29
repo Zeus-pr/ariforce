@@ -1,6 +1,8 @@
 /**
  * One Play-review company on the database this process is pointed at.
  * Two logins: a business manager and an area business manager, fake outlets only.
+ * Copies the source company's work types. Adds a fake division, three products, and
+ * one route in each fare band for each review login. Writes only the play-review company.
  * Refuses to run unless PLAY_REVIEW_CONFIRM=yes. Does not print the database URL.
  *
  * The password step skips the email code because two_factor_enabled is false.
@@ -144,6 +146,108 @@ async function outlet(
   );
 }
 
+async function assertReviewCompany(db: Sql, companyId: string) {
+  const row = await db.query<{ slug: string }>(`select slug from companies where id = $1`, [
+    companyId,
+  ]);
+  if (row.rows[0]?.slug !== SLUG) throw new Error('Refusing to write outside the review company.');
+}
+
+async function copyWorkTypes(db: Sql, companyId: string, sourceId: string) {
+  const added = await db.query(
+    `insert into work_types (
+       id, company_id, code, name, kind, counts_as_field_day, allowance_band, requires_location, active
+     )
+     select gen_random_uuid(), $1, s.code, s.name, s.kind, s.counts_as_field_day,
+            s.allowance_band, s.requires_location, s.active
+     from work_types s
+     where s.company_id = $2
+       and s.deleted_at is null
+       and s.active
+       and not exists (
+         select 1 from work_types t
+         where t.company_id = $1 and t.code = s.code and t.deleted_at is null
+       )`,
+    [companyId, sourceId],
+  );
+  return added.rowCount ?? 0;
+}
+
+async function ensureProducts(db: Sql, companyId: string) {
+  const division = await db.query<{ id: string }>(
+    `select id from divisions where company_id = $1 and code = 'PR-DIV' and deleted_at is null`,
+    [companyId],
+  );
+  let divisionId = division.rows[0]?.id;
+  if (!divisionId) {
+    divisionId = randomUUID();
+    await db.query(
+      `insert into divisions (id, company_id, code, name) values ($1, $2, 'PR-DIV', 'Review')`,
+      [divisionId, companyId],
+    );
+  }
+  const products = [
+    ['PR-TAB', 'Review Tablet', 'tablet', false],
+    ['PR-CAP', 'Review Capsule', 'capsule', false],
+    ['PR-SMP', 'Review Sample', 'tablet', true],
+  ] as const;
+  let added = 0;
+  for (const [code, name, form, sample] of products) {
+    const found = await db.query(
+      `select id from products where company_id = $1 and upper(code) = $2 and deleted_at is null`,
+      [companyId, code],
+    );
+    if (found.rowCount) continue;
+    await db.query(
+      `insert into products (
+         id, company_id, division_id, code, name, form, mrp, ptr, pts, is_sample
+       ) values ($1, $2, $3, $4, $5, $6, 10.00, 8.00, 8.00, $7)`,
+      [randomUUID(), companyId, divisionId, code, name, form, sample],
+    );
+    added += 1;
+  }
+  return added;
+}
+
+const REVIEW_ROUTES = [
+  { category: 'hq', to: 'Review Town', km: 8 },
+  { category: 'ex', to: 'Review Ex', km: 24 },
+  { category: 'os', to: 'Review Outstation', km: 80 },
+] as const;
+
+async function ensureRoutes(db: Sql, companyId: string, userId: string, hqId: string) {
+  let added = 0;
+  for (const [index, route] of REVIEW_ROUTES.entries()) {
+    const found = await db.query(
+      `select id from sfc_routes
+       where company_id = $1 and user_id = $2 and category = $3
+         and from_place = 'Review HQ' and to_place = $4 and deleted_at is null`,
+      [companyId, userId, route.category, route.to],
+    );
+    if (found.rowCount) continue;
+    const both = (route.km * 2).toFixed(2);
+    await db.query(
+      `insert into sfc_routes (
+         id, company_id, user_id, hq_territory_id, sort_order, from_place, to_place,
+         one_way_km, both_way_km, actual_fare, travel_mode, category, created_by
+       ) values ($1, $2, $3, $4, $5, 'Review HQ', $6, $7, $8, true, 'bike', $9, $3)`,
+      [
+        randomUUID(),
+        companyId,
+        userId,
+        hqId,
+        index,
+        route.to,
+        route.km.toFixed(2),
+        both,
+        route.category,
+      ],
+    );
+    added += 1;
+  }
+  return added;
+}
+
 async function main() {
   const client = await pool.connect();
   try {
@@ -251,6 +355,12 @@ async function main() {
     await outlet(client, 'doctors', companyId, hq.id, 'Dr Review Clinic');
     await outlet(client, 'doctors', companyId, hq.id, 'Dr Sample Chamber');
     await outlet(client, 'chemists', companyId, hq.id, 'Review Medical Store');
+    await assertReviewCompany(client, companyId);
+    const workTypes = await copyWorkTypes(client, companyId, sourceId);
+    const products = await ensureProducts(client, companyId);
+    const routes =
+      (await ensureRoutes(client, companyId, manager.userId, hq.id)) +
+      (await ensureRoutes(client, companyId, rep.userId, hq.id));
     await client.query('commit');
 
     const lines = [
@@ -260,6 +370,9 @@ async function main() {
       rep.createdPassword
         ? `rep ${REP_EMAIL} ${rep.createdPassword}`
         : `rep ${REP_EMAIL} already had a password`,
+      `work types added ${workTypes}`,
+      `products added ${products}`,
+      `routes added ${routes}`,
     ];
     process.stdout.write(`${lines.join('\n')}\n`);
   } catch (e) {
