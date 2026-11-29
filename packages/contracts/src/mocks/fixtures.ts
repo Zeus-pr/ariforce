@@ -109,6 +109,7 @@ export const me: Me = {
   permissions: DEFAULT_ROLE_PERMISSIONS.director,
   territoryIds: [tid(1)],
   managerId: null,
+  reviewAccount: false,
 };
 
 /** Mock personas (one per role), selected by `x-mock-user: <key|email|local-part>` or a `mock:<key>` session token. */

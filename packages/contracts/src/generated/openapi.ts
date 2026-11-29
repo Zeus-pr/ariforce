@@ -5125,6 +5125,11 @@ export interface components {
       /** @description Territories directly assigned to this user */
       territoryIds: string[];
       managerId: string | null;
+      /**
+       * @description Play review login. The phone may pass Developer options after sign-in. Field accounts are false.
+       * @default false
+       */
+      reviewAccount: boolean;
     };
     /** @enum {string} */
     Permission:
