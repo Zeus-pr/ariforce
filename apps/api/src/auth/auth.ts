@@ -224,9 +224,15 @@ export function createAuth(db: Db, audit: AuditService, mail?: MailService) {
             }
           },
           after: async (session, ctx) => {
-            // The password-only session is deleted at once when an OTP step follows; the real
-            // sign-in is recorded when /two-factor/verify-otp creates the session.
-            if (loginOtpEnabled() && ctx?.path === '/sign-in/email') return;
+            // A password sign-in that still owes an email code is not a session yet.
+            // A review login has two-factor off, so this row is the real sign-in.
+            if (loginOtpEnabled() && ctx?.path === '/sign-in/email') {
+              const [who] = await db
+                .select({ twoFactorEnabled: authUser.twoFactorEnabled })
+                .from(authUser)
+                .where(eq(authUser.id, session.userId));
+              if (who?.twoFactorEnabled !== false) return;
+            }
             await audit.recordForAuthUser(session.userId, 'auth.sign_in', {
               entityType: 'session',
               entityId: session.id,

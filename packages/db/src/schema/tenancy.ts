@@ -160,6 +160,8 @@ export const users = pgTable(
     /** Reporting manager (people hierarchy; may differ from territory hierarchy). */
     managerId: uuid('manager_id'),
     status: userStatus('status').notNull().default('active'),
+    /** Play review login. May pass Developer options after sign-in. A rep cannot set this. */
+    reviewAccount: boolean('review_account').notNull().default(false),
     ...syncCols(),
   },
   (t) => [

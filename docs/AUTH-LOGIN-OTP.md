@@ -15,6 +15,7 @@ Every user enters a 6-digit code, sent by email, after a correct password. Built
 Limits: code 6 digits, hashed at rest, 5 minutes, 3 tries per code, single use, account lock after
 10 consecutive wrong codes, challenge valid 10 minutes, `/two-factor/*` rate limited per IP.
 Pending, rejected, suspended and retired-role accounts are refused at step 1 and get no code.
+A Play review login is the exception: `auth_user.two_factor_enabled` is false and `users.review_account` is true, so the password creates the session and the phone may pass Developer options. Every other account still gets the email code.
 Authenticator and backup-code routes answer 404 (`bootstrap.ts`).
 
 ## Switch

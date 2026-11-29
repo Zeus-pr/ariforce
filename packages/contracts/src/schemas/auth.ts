@@ -33,6 +33,10 @@ export const Me = z
     permissions: z.array(Permission),
     territoryIds: z.array(Id).meta({ description: 'Territories directly assigned to this user' }),
     managerId: Id.nullable(),
+    reviewAccount: z.boolean().default(false).meta({
+      description:
+        'Play review login. The phone may pass Developer options after sign-in. Field accounts are false.',
+    }),
   })
   .meta({ id: 'Me' });
 export type Me = z.infer<typeof Me>;

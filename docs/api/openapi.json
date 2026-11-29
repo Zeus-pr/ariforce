@@ -27176,6 +27176,11 @@
                 "type": "null"
               }
             ]
+          },
+          "reviewAccount": {
+            "default": false,
+            "description": "Play review login. The phone may pass Developer options after sign-in. Field accounts are false.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -27188,7 +27193,8 @@
           "roles",
           "permissions",
           "territoryIds",
-          "managerId"
+          "managerId",
+          "reviewAccount"
         ],
         "additionalProperties": false
       },

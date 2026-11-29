@@ -29,6 +29,7 @@ export class MeController {
         permissions: p.permissions,
         territoryIds: p.territoryIds,
         managerId: u.managerId,
+        reviewAccount: u.reviewAccount,
       };
     });
   }
