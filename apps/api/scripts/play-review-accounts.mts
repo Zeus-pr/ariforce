@@ -265,7 +265,7 @@ async function main() {
   } catch (e) {
     await client.query('rollback');
     const message = e instanceof Error ? e.message : 'Play review setup failed';
-    throw new Error(message.replace(/postgres(?:ql)?:\/\/\S+/gi, '[redacted]'));
+    throw new Error(message.replace(/postgres(?:ql)?:\/\/\S+/gi, '[redacted]'), { cause: e });
   } finally {
     client.release();
     await pool.end();
