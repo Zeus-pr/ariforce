@@ -70,10 +70,6 @@ export function SfcScreen() {
   const pickPerson = (e: SfcEmployee) => {
     if (!e.canEdit) return;
     guard(() => {
-      if (!e.hqId) {
-        setErr('This person has no headquarters, so a chart cannot be saved.');
-        return;
-      }
       setDirty(false);
       setEmp(e);
       setErr(null);
@@ -165,7 +161,7 @@ export function SfcScreen() {
         </ul>
       </section>
 
-      {emp && emp.hqId && (
+      {emp && (
         <section className="flex flex-col gap-3" data-testid="sfc-step-table">
           <h2 className="text-base font-semibold" data-testid="sfc-who">
             {emp.name}
@@ -180,7 +176,7 @@ export function SfcScreen() {
               <SfcTable
                 key={emp.id}
                 userId={emp.id}
-                hqId={emp.hqId}
+                hqId={emp.hqId ?? ''}
                 name={emp.name}
                 rate={rate}
                 editable={emp.canEdit}

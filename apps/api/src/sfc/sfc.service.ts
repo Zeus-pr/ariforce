@@ -197,9 +197,10 @@ export class SfcService {
       }>(sql`
         with su as (${this.salesUsers(p)})
         select su.id, su.name, su.employee_code, su.roles,
-          (select array_agg(t.id::text order by t.name) from user_territories ut
-             join territories t on t.id = ut.territory_id
-             where ut.user_id = su.id and t.deleted_at is null and t.level = 'headquarter') as hq_ids,
+          (select array_agg(t.id::text order by case when t.level = 'headquarter' then 0 else 1 end, t.name)
+             from user_territories ut
+             join territories t on t.id = ut.territory_id and t.deleted_at is null
+             where ut.user_id = su.id) as hq_ids,
           (select count(*)::int from sfc_routes s where s.user_id = su.id and s.deleted_at is null) as route_count
         from su where true ${under}
         order by su.name, su.id`);
@@ -250,11 +251,9 @@ export class SfcService {
       const h = await tx.execute<{ id: string }>(sql`
         select t.id
         from user_territories ut
-        join territories mine on mine.id = ut.territory_id and mine.deleted_at is null
-        join territories t on t.deleted_at is null and t.level = 'headquarter'
-          and (t.id = mine.id or starts_with(t.path, mine.path || '.'))
+        join territories t on t.id = ut.territory_id and t.deleted_at is null
         where ut.user_id = ${u.id}::uuid
-        order by ut.is_primary desc, t.name
+        order by case when t.level = 'headquarter' then 0 else 1 end, ut.is_primary desc, t.name
         limit 1`);
       hq = h.rows[0]?.id ?? null;
     }
