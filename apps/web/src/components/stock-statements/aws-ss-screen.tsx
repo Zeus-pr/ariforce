@@ -445,36 +445,31 @@ export function AwsSsScreen() {
     (h) => historyStatus === 'all' || h.status === historyStatus,
   );
   const mine = useMemo(() => new Set(waiting.map((item) => item.id)), [waiting]);
+  const forMonth = useMemo(
+    () => (statements ?? []).filter((item) => item.month.slice(0, 7) === month),
+    [statements, month],
+  );
   const ledger = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const rows = (statements ?? [])
+    const rows = forMonth
       .filter((item) => statusFilter === 'all' || item.status === statusFilter)
       .filter((item) => !needle || item.stockistName.toLowerCase().includes(needle))
       .slice()
       .sort((a, b) => {
-        const month = b.month.localeCompare(a.month);
-        if (month !== 0) return month;
         const status = statusOrder[a.status] - statusOrder[b.status];
         if (status !== 0) return status;
         return a.stockistName.localeCompare(b.stockistName);
       });
-    const groups: { month: string; items: HistoryItem[] }[] = [];
-    for (const item of rows) {
-      const month = item.month.slice(0, 7);
-      const last = groups[groups.length - 1];
-      if (last?.month === month) last.items.push(item);
-      else groups.push({ month, items: [item] });
-    }
-    return groups;
-  }, [statements, query, statusFilter]);
+    return rows.length ? [{ month, items: rows }] : [];
+  }, [forMonth, month, query, statusFilter]);
   const counts = useMemo(() => {
     const tally = { all: 0, pending: 0, approved: 0, rejected: 0, draft: 0 };
-    for (const item of statements ?? []) {
+    for (const item of forMonth) {
       tally.all += 1;
       tally[item.status] += 1;
     }
     return tally;
-  }, [statements]);
+  }, [forMonth]);
 
   const opener = (
     <div className="relative z-50 grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-start">
@@ -1325,7 +1320,9 @@ function StatementLedger({
     statements != null && statements.length === 0
       ? 'No stock statements yet. Choose a stockist below to start one.'
       : statements != null && groups.length === 0
-        ? 'Nothing matches this search.'
+        ? query.trim() || statusFilter !== 'all'
+          ? 'Nothing matches this search.'
+          : 'No stock statements for this month.'
         : null;
   return (
     <section className="flex flex-col gap-4" aria-busy={statements == null || busy}>
