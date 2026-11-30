@@ -261,7 +261,7 @@ export class StockStatementsService implements OnModuleInit {
               eq(stockStatements.stockistId, stockistId),
               isNull(stockStatements.deletedAt),
               sql`${stockStatements.month} > ${start}`,
-              sql`${stockStatements.status} <> 'draft'`,
+              sql`${stockStatements.status} in ('pending', 'approved')`,
             ),
           )
           .orderBy(desc(stockStatements.month))
@@ -598,6 +598,25 @@ export class StockStatementsService implements OnModuleInit {
           'PREVIOUS_MONTH_OPEN',
           `${String(prior.month).slice(0, 7)} has to be approved before this month can be submitted`,
         );
+      if (!prior) {
+        const [earlier] = await tx
+          .select({ month: stockStatements.month })
+          .from(stockStatements)
+          .where(
+            and(
+              eq(stockStatements.stockistId, row.stockistId),
+              isNull(stockStatements.deletedAt),
+              sql`${stockStatements.month} < ${row.month}`,
+            ),
+          )
+          .limit(1);
+        if (earlier)
+          throw err(
+            422,
+            'PREVIOUS_MONTH_OPEN',
+            `${this.previous(String(row.month)).slice(0, 7)} has to be approved before this month can be submitted`,
+          );
+      }
       await this.fillBlankOpenings(tx, row);
       await this.assertReady(tx, row, 'catalog');
       const chain = await this.approvers(tx, p.userId);
