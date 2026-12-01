@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { payslipAmounts, splitCtc, unpaidDays } from './math';
+import { payslipAmounts, salaryUnpaidDays, splitCtc, unpaidDays } from './math';
 
 describe('payslip amounts', () => {
   it('keeps a full month at the structure amounts', () => {
@@ -37,6 +37,13 @@ describe('payslip amounts', () => {
     expect(splitCtc(240000)).toEqual({ basic: 10000, hra: 4000, special: 6000 });
     expect(splitCtc(1270000)).toEqual({ basic: 52917, hra: 21167, special: 31750 });
     expect(splitCtc(350000)).toEqual({ basic: 14583, hra: 5833, special: 8750 });
+  });
+
+  it('deducts one fewer day than the unpaid days', () => {
+    expect(salaryUnpaidDays(0)).toBe(0);
+    expect(salaryUnpaidDays(0.5)).toBe(0);
+    expect(salaryUnpaidDays(1)).toBe(0);
+    expect(salaryUnpaidDays(3)).toBe(2);
   });
 
   it('counts loss of pay instead of absent on the same day', () => {

@@ -100,12 +100,12 @@ describe('target sheet', () => {
     assert.equal(created.length, 1);
     assert.equal(created[0]?.op, 'put');
     if (created[0]?.op === 'put') {
-      assert.equal(created[0].month, '2026-01');
+      assert.equal(created[0].month, '2026-04');
       assert.equal(created[0].rupees, 100_000);
       assert.equal(created[0].brand, null);
       assert.equal(created[0].kind, 'primary');
     }
-    const id = idKey(hq, '', 'primary', '2026-01');
+    const id = idKey(hq, '', 'primary', '2026-04');
     const cleared = saveOps(2026, put, { cells: {} }, { [id]: 'row-1' });
     assert.deepEqual(cleared, [{ op: 'delete', id: 'row-1' }]);
     assert.deepEqual(saveOps(2026, put, put, { [id]: 'row-1' }), []);
@@ -126,7 +126,7 @@ describe('target sheet', () => {
       ops.reduce((sum, op) => sum + (op.op === 'put' ? op.rupees : 0), 0),
       1_100_000,
     );
-    assert.ok(ops.every((op) => op.op === 'put' && op.month !== '2026-06'));
+    assert.ok(ops.every((op) => op.op === 'put' && op.month !== '2026-09'));
     assert.equal(rupeesFromPaise(1), 0.01);
     assert.equal(
       readMonths(put, hq, '', 'secondary').every((n) => n == null),

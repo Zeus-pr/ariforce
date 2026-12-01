@@ -151,13 +151,17 @@ export class ExpensesService implements OnModuleInit {
             entityId: req.entityId,
             after: { step: req.currentStep, nextStep, nextApproverId },
           });
+          const [owner] = await tx
+            .select({ name: users.name })
+            .from(users)
+            .where(eq(users.id, req.requestedBy));
           await this.notifications.notify(tx, p, {
             type: 'expense.submitted',
             recipientId: nextApproverId,
             entityType: 'expense_claim',
             entityId: req.entityId,
             dedupeKey: `expense.submitted:${req.id}:${nextStep}`,
-            data: { ...(req.payload ?? {}), step: nextStep },
+            data: { ...(req.payload ?? {}), step: nextStep, ownerName: owner?.name },
           });
         },
       },

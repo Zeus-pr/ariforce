@@ -16,6 +16,8 @@ import { inr } from './perf-ui';
 import {
   applyMonth,
   applyQuarter,
+  fyIndex,
+  fyMonth,
   applyYear,
   cloneSheet,
   emptyMonths,
@@ -44,9 +46,6 @@ const LABEL: Record<TerritoryLevel, string> = {
   territory: 'Territory',
 };
 const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
   'April',
   'May',
   'June',
@@ -56,12 +55,15 @@ const MONTH_NAMES = [
   'October',
   'November',
   'December',
+  'January',
+  'February',
+  'March',
 ] as const;
 const QUARTERS = [
-  { label: 'Q1', range: 'January–March' },
-  { label: 'Q2', range: 'April–June' },
-  { label: 'Q3', range: 'July–September' },
-  { label: 'Q4', range: 'October–December' },
+  { label: 'Q1', range: 'April–June' },
+  { label: 'Q2', range: 'July–September' },
+  { label: 'Q3', range: 'October–December' },
+  { label: 'Q4', range: 'January–March' },
 ] as const;
 const KINDS: Kind[] = ['primary', 'secondary'];
 
@@ -269,7 +271,7 @@ export function SetTargetsScreen() {
     void (async () => {
       await apiReady();
       const listed = await api.GET('/v1/sales/targets', {
-        params: { query: { from: `${year - 1}-01`, to: `${year}-12` } },
+        params: { query: { from: fyMonth(year - 1, 0), to: fyMonth(year, 11) } },
       });
       if (!live) return;
       if (listed.error || !listed.data) {
@@ -281,19 +283,20 @@ export function SetTargetsScreen() {
       const nextIds: Record<string, string> = {};
       const prior: Record<string, number> = {};
       for (const row of listed.data.data as TargetRow[]) {
-        const [rowYear, month] = row.month.split('-').map(Number) as [number, number];
-        const index = month - 1;
         const brand = row.brand ?? '';
-        if (index < 0 || index > 11) continue;
-        if (rowYear === year) {
+        const index = fyIndex(year, row.month);
+        const priorIndex = fyIndex(year - 1, row.month);
+        if (index != null) {
           const months = (
             next.cells[sheetKey(row.territoryId, brand, row.kind)] ?? emptyMonths()
           ).slice();
           months[index] = Math.round(row.value * 100);
           next.cells[sheetKey(row.territoryId, brand, row.kind)] = months;
-          nextIds[idKey(row.territoryId, brand, row.kind, row.month)] = row.id;
-        } else if (rowYear === year - 1) {
-          prior[pointKey(row.territoryId, brand, row.kind, index)] = Math.round(row.value * 100);
+          nextIds[idKey(row.territoryId, brand, row.kind, row.month.slice(0, 7))] = row.id;
+        } else if (priorIndex != null) {
+          prior[pointKey(row.territoryId, brand, row.kind, priorIndex)] = Math.round(
+            row.value * 100,
+          );
         }
       }
       const seen: Record<string, number> = {};
@@ -303,7 +306,7 @@ export function SetTargetsScreen() {
             api.GET('/v1/kpis', {
               params: {
                 query: {
-                  month: `${year - 1}-${String(index + 1).padStart(2, '0')}`,
+                  month: fyMonth(year - 1, index),
                   rollup: 'byTerritory',
                   territoryId: rootId,
                   territoryLevel: 'headquarter',
@@ -516,7 +519,7 @@ export function SetTargetsScreen() {
           >
             {years.map((item) => (
               <option key={item} value={item}>
-                {item}
+                {item}–{String(item + 1).slice(2)}
               </option>
             ))}
           </select>

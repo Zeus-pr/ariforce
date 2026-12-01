@@ -1,6 +1,5 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Approval } from '@ariforce/contracts';
@@ -18,10 +17,7 @@ import { ApprovalLine } from './approval-line';
 import { InboxRow } from './inbox-row';
 import { RejectDialog } from './reject-dialog';
 
-const TourPlanItemEditor = dynamic(
-  () => import('@/components/tour-plans/tour-plan-item-editor').then((m) => m.TourPlanItemEditor),
-  { ssr: false },
-);
+import { TourPlanReview } from './tour-plan-review';
 
 type Entry =
   | { kind: 'approval'; key: string; type: string; at: string; approval: Approval }
@@ -62,7 +58,6 @@ export function ApprovalsInbox() {
   const [type, setType] = useState('all');
   const [period, setPeriod] = useState<Period>('all');
   const [rejecting, setRejecting] = useState<TpItem | null>(null);
-  const [viewing, setViewing] = useState<TpItem | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const q = useQuery({
@@ -236,11 +231,9 @@ export function ApprovalsInbox() {
                     >
                       Reject
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setViewing(e.item)}>
-                      View full plan
-                    </Button>
                   </>
                 }
+                details={<TourPlanReview item={e.item} />}
               />
             ),
           )}
@@ -253,13 +246,6 @@ export function ApprovalsInbox() {
         title={`Reject ${rejecting?.userName ?? ''}'s tour plan`}
         description="The submitter will see this reason and can update and resubmit the plan."
         onConfirm={(reason) => rejecting && void decideTour(rejecting, 'reject', reason)}
-      />
-      <TourPlanItemEditor
-        date={viewing?.from ?? null}
-        item={viewing}
-        readOnly
-        onClose={() => setViewing(null)}
-        onSaved={() => {}}
       />
     </div>
   );

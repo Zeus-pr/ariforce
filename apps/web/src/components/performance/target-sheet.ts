@@ -161,6 +161,22 @@ export function gapPaise(whole: number | null, parts: readonly (number | null)[]
   return (whole ?? 0) - (placed ?? 0);
 }
 
+/** April of `startYear` through March of the next year. Index 0 is April. */
+export function fyMonth(startYear: number, index: number): string {
+  const calendarMonth = index < 9 ? index + 4 : index - 8;
+  const year = index < 9 ? startYear : startYear + 1;
+  return `${year}-${String(calendarMonth).padStart(2, '0')}`;
+}
+
+/** Index in that April–March year, or null when the month is outside it. */
+export function fyIndex(startYear: number, ym: string): number | null {
+  const [y, m] = ym.slice(0, 7).split('-').map(Number);
+  if (!y || !m || m < 1 || m > 12) return null;
+  if (y === startYear && m >= 4) return m - 4;
+  if (y === startYear + 1 && m <= 3) return m + 8;
+  return null;
+}
+
 export function saveOps(
   year: number,
   before: Sheet,
@@ -178,7 +194,7 @@ export function saveOps(
       const from = prev[index] ?? null;
       const to = next[index] ?? null;
       if (from === to) continue;
-      const month = `${year}-${String(index + 1).padStart(2, '0')}`;
+      const month = fyMonth(year, index);
       if (to == null) {
         const id = ids[idKey(territoryId, brand, kind, month)];
         if (id) ops.push({ op: 'delete', id });
