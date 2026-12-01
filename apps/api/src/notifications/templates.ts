@@ -27,11 +27,15 @@ const claim = (d: NotifyData) => `${d.month ? `${s(d.month)} ` : ''}expense clai
 /** English title/body rendered once, at notification time. */
 export function render(type: NotificationType, d: NotifyData): { title: string; body: string } {
   const who = d.actorName || 'Someone';
+  const owner = d.ownerName ? s(d.ownerName) : who;
+  const passedOn = typeof d.step === 'number' && d.step > 1;
   switch (type) {
     case 'leave.submitted':
       return {
         title: 'Leave request to review',
-        body: `${who} applied for ${kind(d)}${range(d)}.`,
+        body: passedOn
+          ? `${owner}'s ${kind(d)}${range(d)} is with you.`
+          : `${who} applied for ${kind(d)}${range(d)}.`,
       };
     case 'leave.approved':
       return {
@@ -48,7 +52,9 @@ export function render(type: NotificationType, d: NotifyData): { title: string; 
     case 'expense.submitted':
       return {
         title: 'Expense claim to review',
-        body: `${who} submitted the ${claim(d)}${amount(d)}.`,
+        body: passedOn
+          ? `${owner}'s ${claim(d)} is with you${amount(d)}.`
+          : `${who} submitted the ${claim(d)}${amount(d)}.`,
       };
     case 'expense.approved':
       return {
@@ -142,7 +148,9 @@ export function render(type: NotificationType, d: NotifyData): { title: string; 
     case 'stock_statement.submitted':
       return {
         title: 'Stock statement to review',
-        body: `${who} submitted the ${s(d.month)} stock statement for ${s(d.stockistName) || 'a stockist'}.`,
+        body: passedOn
+          ? `${owner}'s ${s(d.month)} stock statement for ${s(d.stockistName) || 'a stockist'} is with you.`
+          : `${who} submitted the ${s(d.month)} stock statement for ${s(d.stockistName) || 'a stockist'}.`,
       };
     case 'stock_statement.approved':
       return {

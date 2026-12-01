@@ -270,7 +270,8 @@ export function PayslipDialog({
                 />
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                {slip.absentDays} absent · {slip.lopDays} loss of pay
+                {slip.absentDays} absent · {slip.lopDays} loss of pay · salary deducts{' '}
+                {slip.unpaidDays}
               </p>
             </div>
             <div className="mt-3 grid grid-cols-2 text-xs">

@@ -180,13 +180,17 @@ export class LeaveService implements OnModuleInit {
             entityId: req.entityId,
             after: { step: req.currentStep, nextStep, nextApproverId },
           });
+          const [owner] = await tx
+            .select({ name: users.name })
+            .from(users)
+            .where(eq(users.id, req.requestedBy));
           await this.notifications.notify(tx, p, {
             type: 'leave.submitted',
             recipientId: nextApproverId,
             entityType: 'leave_request',
             entityId: req.entityId,
             dedupeKey: `leave.submitted:${req.id}:${nextStep}`,
-            data: { ...(req.payload ?? {}), step: nextStep },
+            data: { ...(req.payload ?? {}), step: nextStep, ownerName: owner?.name },
           });
         },
       },

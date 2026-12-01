@@ -31,6 +31,15 @@ describe('notification templates', () => {
         .body,
     ).toBe('Asha submitted the tour plan 2026-11-02 to 2026-11-04.');
     expect(
+      render('expense.submitted', {
+        actorName: 'Chayan Sarkar',
+        ownerName: 'Sayak Kar',
+        month: '2026-11',
+        total: 9795,
+        step: 2,
+      }).body,
+    ).toBe("Sayak Kar's 2026-11 expense claim is with you (INR 9795).");
+    expect(
       render('expense.blocked', {
         ownerName: 'Asha',
         month: '2026-10-01',

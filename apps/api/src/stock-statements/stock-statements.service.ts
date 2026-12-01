@@ -137,6 +137,10 @@ export class StockStatementsService implements OnModuleInit {
             .from(stockStatements)
             .where(eq(stockStatements.id, req.entityId));
           if (!row) return;
+          const [owner] = await tx
+            .select({ name: users.name })
+            .from(users)
+            .where(eq(users.id, req.requestedBy));
           await this.notifications.notify(tx, p, {
             type: 'stock_statement.submitted',
             recipientId: nextApproverId,
@@ -146,6 +150,8 @@ export class StockStatementsService implements OnModuleInit {
             data: {
               month: row.month.slice(0, 7),
               stockistName: await this.stockistName(tx, row.stockistId),
+              step: _step,
+              ownerName: owner?.name,
             },
           });
         },

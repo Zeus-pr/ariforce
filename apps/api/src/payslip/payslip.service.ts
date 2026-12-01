@@ -19,7 +19,7 @@ import { err } from '../field/checkins.service';
 import { isAbsentDay, isSunday } from '../field/day-status';
 import { localDate } from '../field/field.util';
 import { allDates } from '../leave/leave.util';
-import { payslipAmounts, splitCtc } from './math';
+import { payslipAmounts, salaryUnpaidDays, splitCtc } from './math';
 import { payslipPdf } from './pdf';
 
 function rupees(n: number, name: string) {
@@ -344,6 +344,7 @@ export class PayslipService {
       )
         absentDays += 1;
     }
+    const counted = lopDays + absentDays;
     const amounts = payslipAmounts({
       basic,
       hra,
@@ -351,7 +352,7 @@ export class PayslipService {
       professionalTax: structure?.professionalTaxMonthly ?? 0,
       bonusDeduction: structure?.bonusDeductionMonthly ?? 0,
       totalDays: dates.length,
-      unpaidDays: lopDays + absentDays,
+      unpaidDays: salaryUnpaidDays(counted),
     });
     const slip = {
       company: company?.name || 'ARIGHNA PHARMA PVT. LTD.',
@@ -370,7 +371,7 @@ export class PayslipService {
       month,
       monthLabel: `${MONTHS[month - 1]} ${year}`,
       totalDays: dates.length,
-      unpaidDays: lopDays + absentDays,
+      unpaidDays: salaryUnpaidDays(counted),
       absentDays,
       lopDays,
       hasStructure: !!structure,

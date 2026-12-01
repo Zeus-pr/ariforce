@@ -39,6 +39,12 @@ export function payslipAmounts(a: {
   };
 }
 
+/** Salary drops one fewer day than the unpaid days. Three unpaid days deduct two. None deducts none. */
+export function salaryUnpaidDays(unpaid: number) {
+  if (unpaid <= 0) return 0;
+  return Math.max(0, unpaid - 1);
+}
+
 /** Approved loss of pay, else an Absent working day. A day is never both. */
 export function unpaidDays(days: { lop: number | null; absent: boolean }[]) {
   return days.reduce((n, day) => n + (day.lop != null ? day.lop : day.absent ? 1 : 0), 0);

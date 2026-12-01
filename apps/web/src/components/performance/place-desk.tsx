@@ -53,14 +53,27 @@ function fig(rows: Row[]): Fig {
 
 type Span = 'month' | 'quarter' | 'fy' | 'custom';
 
+function fyStartYear(month: string) {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return m >= 4 ? y : y - 1;
+}
+
+function financialQuarters(month: string) {
+  const start = fyStartYear(month);
+  return [
+    { label: 'Q1', range: 'Apr–Jun', from: `${start}-04`, to: `${start}-06` },
+    { label: 'Q2', range: 'Jul–Sep', from: `${start}-07`, to: `${start}-09` },
+    { label: 'Q3', range: 'Oct–Dec', from: `${start}-10`, to: `${start}-12` },
+    { label: 'Q4', range: 'Jan–Mar', from: `${start + 1}-01`, to: `${start + 1}-03` },
+  ];
+}
+
 function spanOf(mode: Span, month: string, customFrom: string, customTo: string) {
   const [y, m] = month.split('-').map(Number) as [number, number];
   if (mode === 'month') return { from: month, to: month };
   if (mode === 'quarter') {
-    const startM = Math.floor((m - 1) / 3) * 3 + 1;
-    const start = `${y}-${String(startM).padStart(2, '0')}`;
-    const end = `${y}-${String(startM + 2).padStart(2, '0')}`;
-    return { from: start, to: month < end ? month : end };
+    const start = fyStartYear(month);
+    return { from: `${start}-04`, to: `${start + 1}-03` };
   }
   if (mode === 'fy') {
     const startYear = m >= 4 ? y : y - 1;
@@ -87,7 +100,10 @@ function periodTitle(span: Span, month: string) {
   if (span === 'month') return monthLabel(month);
   const m = Number(month.slice(5, 7));
   const y = Number(month.slice(0, 4));
-  if (span === 'quarter') return `Q${Math.floor((m - 1) / 3) + 1} ${y}`;
+  if (span === 'quarter') {
+    const quarter = financialQuarters(month).find((item) => month >= item.from && month <= item.to);
+    return quarter ? `${quarter.label} · ${quarter.range}` : `FY ${fyStartYear(month)}`;
+  }
   if (span === 'fy') return `FY ${m >= 4 ? y : y - 1}`;
   return monthLabel(month);
 }
@@ -442,14 +458,24 @@ export function PlaceDesk({
     void (async () => {
       const byMonth = await salesByMonth(all, focus.id);
       if (!live) return;
-      setRows(byMonth.get(months.at(-1) ?? month) ?? []);
+      const quarters = financialQuarters(month);
+      const currentQuarter =
+        quarters.find((item) => month >= item.from && month <= item.to) ?? quarters[0]!;
+      const headlineMonths =
+        span === 'quarter'
+          ? monthsOf(currentQuarter.from, currentQuarter.to)
+          : span === 'month'
+            ? [month]
+            : months;
+      setRows(headlineMonths.flatMap((item) => byMonth.get(item) ?? []));
+      const barMonths = span === 'quarter' ? headlineMonths : months;
       const currentHq = sumHq(
-        months.map((item) => byMonth.get(item) ?? []),
+        barMonths.map((item) => byMonth.get(item) ?? []),
         byId,
       );
       const earlierHq = new Map(
         sumHq(
-          prior.map((item) => byMonth.get(item) ?? []),
+          barMonths.map((item) => byMonth.get(addMonths(item, -12)) ?? []),
           byId,
         ).map((bar) => [bar.id, bar]),
       );
@@ -471,21 +497,39 @@ export function PlaceDesk({
           secondaryTarget: total.secondaryTarget,
         };
       };
-      setTrend(months.map(point));
-      setGraph(graphMonths.map(point));
-      setPriorTrend(
-        prior.map((item) => {
-          const total = fig(byMonth.get(item) ?? []);
+      if (span === 'quarter') {
+        const quarterPoint = (q: (typeof quarters)[number], shiftYear: number) => {
+          const from = addMonths(q.from, shiftYear * 12);
+          const to = addMonths(q.to, shiftYear * 12);
+          const total = fig(monthsOf(from, to).flatMap((item) => byMonth.get(item) ?? []));
           return {
-            month: item,
-            name: monthLabel(item).slice(0, 3),
+            month: from,
+            name: q.label,
             primary: total.primary,
             secondary: total.secondary,
             target: total.target,
             secondaryTarget: total.secondaryTarget,
           };
-        }),
-      );
+        };
+        setTrend(quarters.map((q) => quarterPoint(q, 0)));
+        setPriorTrend(quarters.map((q) => quarterPoint(q, -1)));
+      } else {
+        setTrend(months.map(point));
+        setPriorTrend(
+          prior.map((item) => {
+            const total = fig(byMonth.get(item) ?? []);
+            return {
+              month: item,
+              name: monthLabel(item).slice(0, 3),
+              primary: total.primary,
+              secondary: total.secondary,
+              target: total.target,
+              secondaryTarget: total.secondaryTarget,
+            };
+          }),
+        );
+      }
+      setGraph(graphMonths.map(point));
       setBusy(false);
     })().catch((e) => {
       if (!live) return;
@@ -495,7 +539,7 @@ export function PlaceDesk({
     return () => {
       live = false;
     };
-  }, [month, focus, period?.from, period?.to, byId]);
+  }, [month, focus, span, period?.from, period?.to, byId]);
 
   const path = useMemo(() => {
     const chain: Place[] = [];
@@ -815,6 +859,7 @@ export function PlaceDesk({
           {focus && (
             <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
               <span>{LEVEL[focus.level]}</span>
+              <span>{periodTitle(span, month)}</span>
               <span className="font-medium text-indigo-700">
                 Primary{' '}
                 <NumberFlow
@@ -919,7 +964,11 @@ export function PlaceDesk({
             transition={{ type: 'spring', bounce: 0.2, duration: 0.45 }}
           >
             <ChartBox
-              title={periodTitle(span, month)}
+              title={
+                span === 'quarter'
+                  ? `FY ${fyStartYear(month)}–${String(fyStartYear(month) + 1).slice(2)}`
+                  : periodTitle(span, month)
+              }
               fileName={`sales-period-${period?.from ?? month}`}
               items={trend.map((point, i) => ({
                 id: point.month,
