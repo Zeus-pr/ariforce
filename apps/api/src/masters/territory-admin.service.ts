@@ -118,6 +118,26 @@ export class TerritoryAdminService {
     return parent;
   }
 
+  /** Doctors and chemists keep the headquarters on territory_id. A moved town takes them with it. */
+  private async followHeadquarters(tx: Tx, hqId: string, path: string) {
+    const towns = sql`
+      select id from territories
+      where deleted_at is null
+        and level = 'territory'
+        and (path = ${path} or starts_with(path, ${path} || '.'))`;
+    const counts: Record<string, number> = {};
+    for (const table of ['doctors', 'chemists', 'stockists'] as const) {
+      const updated = await tx.execute(sql`
+        update ${sql.raw(table)} as outlet
+        set territory_id = ${hqId}::uuid
+        where outlet.deleted_at is null
+          and outlet.local_territory_id in (${towns})
+          and outlet.territory_id is distinct from ${hqId}::uuid`);
+      counts[table] = updated.rowCount ?? 0;
+    }
+    return { doctors: counts.doctors, chemists: counts.chemists, stockists: counts.stockists };
+  }
+
   private async rewritePaths(tx: Tx, id: string, oldPath: string, newPath: string) {
     if (oldPath === newPath) return;
     await tx.execute(sql`
@@ -303,6 +323,8 @@ export class TerritoryAdminService {
         .returning();
       if (!row) throw err(409, 'VERSION_CONFLICT', 'This place changed. Reload it and try again');
       await this.rewritePaths(tx, id, before.path, path);
+      const outlets =
+        parent.level === 'headquarter' ? await this.followHeadquarters(tx, parent.id, path) : null;
       const kids = await tx.execute<{ n: number }>(sql`
         select count(*)::int n from territories
         where path = ${path} or starts_with(path, ${path} || '.')`);
@@ -310,7 +332,11 @@ export class TerritoryAdminService {
         entityType: 'territory',
         entityId: id,
         before: { parentId: before.parentId },
-        after: { parentId: parent.id, descendants: Math.max(0, Number(kids.rows[0]?.n ?? 1) - 1) },
+        after: {
+          parentId: parent.id,
+          descendants: Math.max(0, Number(kids.rows[0]?.n ?? 1) - 1),
+          ...(outlets ?? {}),
+        },
       });
       return this.dto(row);
     });
