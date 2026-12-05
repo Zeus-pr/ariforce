@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Boxes, Layers, Package, Pill, Stethoscope, Users, type LucideIcon } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Button } from '@ariforce/ui/components/button';
 import { Input } from '@ariforce/ui/components/input';
@@ -17,6 +18,9 @@ type Book = {
   signupOpen: boolean;
   fieldPeople: number;
   products: number;
+  doctors?: number;
+  chemists?: number;
+  stockists?: number;
 };
 type Person = {
   id: string;
@@ -72,7 +76,23 @@ type Screen =
   | { name: 'home' }
   | { name: 'wizard'; step: 1 | 2 | 3 | 4 | 5 }
   | { name: Section; id: string }
-  | { name: 'add'; id: string; kind: Kind };
+  | { name: 'add'; id: string; kind: Kind }
+  | { name: 'transfer-wait'; id: string; subject: 'person' | 'product' };
+
+const WINDOW = 20;
+
+const TONE = {
+  people: 'bg-[#1B2A4A] text-white',
+  products: 'bg-[#0F766E] text-white',
+  doctors: 'bg-[#1D4ED8] text-white',
+  chemists: 'bg-[#B45309] text-white',
+  stockists: 'bg-[#6D28D9] text-white',
+} as const;
+
+const BOX =
+  'flex min-h-40 flex-col justify-between rounded-xl p-4 shadow-[0_12px_28px_-14px_rgba(15,23,42,0.55)]';
+const ON =
+  'w-fit rounded-md border border-white/40 bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/20';
 
 const WIZARD = ['Name', 'People', 'Products', 'Customers', 'Review'] as const;
 const KIND_LABEL: Record<Kind, string> = {
@@ -115,6 +135,7 @@ function screenKey(screen: Screen) {
   if (screen.name === 'home') return 'home';
   if (screen.name === 'wizard') return `wizard-${screen.step}`;
   if (screen.name === 'add') return `add-${screen.kind}-${screen.id}`;
+  if (screen.name === 'transfer-wait') return `wait-${screen.subject}-${screen.id}`;
   return `${screen.name}-${screen.id}`;
 }
 
@@ -122,6 +143,12 @@ function personLine(person: Person) {
   const manager = person.manager ? `Reports to ${person.manager}` : 'No manager';
   const hq = person.headquarters ?? 'No headquarters';
   return `${person.role} · ${manager} · ${hq}`;
+}
+
+function narrow<T>(rows: T[], query: string, limit: number, text: (row: T) => string) {
+  const q = query.trim().toLowerCase();
+  const matched = q ? rows.filter((row) => text(row).toLowerCase().includes(q)) : rows;
+  return { matched, shown: matched.slice(0, limit) };
 }
 
 export function DivisionsDesk() {
@@ -142,10 +169,29 @@ export function DivisionsDesk() {
   const [chemistIds, setChemistIds] = useState<string[]>([]);
   const [stockistIds, setStockistIds] = useState<string[]>([]);
   const [territoryId, setTerritoryId] = useState('');
+  const [transferUserId, setTransferUserId] = useState('');
 
   const load = useCallback(async () => {
     const json = (await read('/v1/division-books')) as { items?: Book[] };
-    setBooks(json.items ?? []);
+    const items = json.items ?? [];
+    const count = (value: unknown) => (Array.isArray(value) ? value.length : Number(value ?? 0));
+    const filled = await Promise.all(
+      items.map(async (item) => {
+        if (typeof item.doctors === 'number') return item;
+        const book = (await read(`/v1/division-books/${item.id}`)) as {
+          doctors?: unknown;
+          chemists?: unknown;
+          stockists?: unknown;
+        };
+        return {
+          ...item,
+          doctors: count(book.doctors),
+          chemists: count(book.chemists),
+          stockists: count(book.stockists),
+        };
+      }),
+    );
+    setBooks(filled);
   }, []);
 
   const loadRoster = useCallback(async () => {
@@ -245,7 +291,7 @@ export function DivisionsDesk() {
         animate={{ opacity: 1, y: 0 }}
         exit={reduce ? undefined : { opacity: 0, y: -8 }}
         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-        className="mx-auto flex w-full max-w-xl flex-col gap-6"
+        className={`mx-auto flex w-full flex-col gap-6 ${screen.name === 'division' || screen.name === 'people' || screen.name === 'products' || screen.name === 'doctors' || screen.name === 'chemists' || screen.name === 'stockists' ? 'max-w-5xl' : 'max-w-xl'}`}
       >
         {step > 0 && (
           <p className="text-sm text-muted-foreground">
@@ -281,10 +327,13 @@ export function DivisionsDesk() {
         {screen.name === 'people' && current && (
           <People
             book={current}
-            canMove={others(current.id).length > 0}
             onBack={() => go({ name: 'division', id: current.id })}
             onPlace={() => go({ name: 'place', id: current.id })}
-            onMove={() => go({ name: 'move-person', id: current.id })}
+            onTransfer={(userId) => {
+              setTransferUserId(userId);
+              if (others(current.id).length > 0) go({ name: 'move-person', id: current.id });
+              else go({ name: 'transfer-wait', id: current.id, subject: 'person' });
+            }}
             onGrant={() => go({ name: 'grant', id: current.id })}
           />
         )}
@@ -313,12 +362,13 @@ export function DivisionsDesk() {
             people={current.people.filter((person) => person.rank >= 1 && person.rank <= 7)}
             books={others(current.id)}
             managers={roster.managers}
+            initialUserId={transferUserId}
             busy={busy}
             onBack={() => go({ name: 'people', id: current.id })}
             onSave={(userId, toDivisionId, manager) =>
               void run(
                 () => post('/transfer-person', { userId, toDivisionId, managerId: manager }),
-                'Moved. Their past work stays here.',
+                'Transferred. They have left this division. Past work stays here.',
                 { name: 'people', id: current.id },
               )
             }
@@ -340,9 +390,28 @@ export function DivisionsDesk() {
         {screen.name === 'products' && current && (
           <Products
             rows={current.productRows}
-            canMove={others(current.id).length > 0 && current.active}
+            open={current.active}
             onBack={() => go({ name: 'division', id: current.id })}
-            onMove={() => go({ name: 'move-product', id: current.id })}
+            onTransfer={() => {
+              if (others(current.id).length > 0) go({ name: 'move-product', id: current.id });
+              else go({ name: 'transfer-wait', id: current.id, subject: 'product' });
+            }}
+          />
+        )}
+        {screen.name === 'transfer-wait' && current && (
+          <TransferWait
+            subject={screen.subject}
+            division={current.name}
+            onBack={() =>
+              go({
+                name: screen.subject === 'person' ? 'people' : 'products',
+                id: current.id,
+              })
+            }
+            onAdd={() => {
+              resetWizard();
+              go({ name: 'wizard', step: 1 });
+            }}
           />
         )}
         {screen.name === 'move-product' && current && (
@@ -609,13 +678,21 @@ function Home({
               <button
                 type="button"
                 onClick={() => onOpen(item.id)}
-                className="w-full rounded-lg border border-border bg-card px-4 py-4 text-left transition-colors hover:bg-muted/40"
+                className="flex w-full items-center gap-4 rounded-xl bg-[#0F766E] p-5 text-left text-white shadow-[0_12px_28px_-14px_rgba(15,23,42,0.55)] transition hover:-translate-y-0.5"
               >
-                <span className="block font-medium">{item.name}</span>
-                <span className="mt-1 block text-sm text-muted-foreground">
-                  {item.code} · {item.fieldPeople} field{' '}
-                  {item.fieldPeople === 1 ? 'person' : 'people'} · {item.products} products
-                  {item.active ? '' : ' · Closed'}
+                <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-white/10">
+                  <Layers className="size-6" aria-hidden />
+                </span>
+                <span>
+                  <span className="block text-lg font-semibold">{item.name}</span>
+                  <span className="mt-1 block text-sm text-white/80">
+                    {item.code}
+                    {item.active ? '' : ' · Closed'}
+                  </span>
+                  <span className="mt-1 block text-sm text-white/80">
+                    {item.fieldPeople} people · {item.products} products · {item.doctors ?? 0}{' '}
+                    doctors · {item.chemists ?? 0} chemists · {item.stockists ?? 0} stockists
+                  </span>
                 </span>
               </button>
             </li>
@@ -646,14 +723,49 @@ function DivisionHome({
   onReopen: () => void;
   onDelete: () => void;
 }) {
-  const sections: ['people' | 'products' | 'doctors' | 'chemists' | 'stockists', string, number][] =
-    [
-      ['people', 'People', book.people.length],
-      ['products', 'Products', book.productRows.length],
-      ['doctors', 'Doctors', book.doctors.length],
-      ['chemists', 'Chemists', book.chemists.length],
-      ['stockists', 'Stockists', book.stockists.length],
-    ];
+  const tiles: {
+    section: 'people' | 'products' | 'doctors' | 'chemists' | 'stockists';
+    label: string;
+    count: number;
+    icon: LucideIcon;
+    className: string;
+  }[] = [
+    {
+      section: 'people',
+      label: 'People',
+      count: book.people.length,
+      icon: Users,
+      className: TONE.people,
+    },
+    {
+      section: 'products',
+      label: 'Products',
+      count: book.productRows.length,
+      icon: Boxes,
+      className: TONE.products,
+    },
+    {
+      section: 'doctors',
+      label: 'Doctors',
+      count: book.doctors.length,
+      icon: Stethoscope,
+      className: TONE.doctors,
+    },
+    {
+      section: 'chemists',
+      label: 'Chemists',
+      count: book.chemists.length,
+      icon: Pill,
+      className: TONE.chemists,
+    },
+    {
+      section: 'stockists',
+      label: 'Stockists',
+      count: book.stockists.length,
+      icon: Package,
+      className: TONE.stockists,
+    },
+  ];
   const empty = book.fieldPeople === 0 && book.productRows.length === 0;
   return (
     <div className="flex flex-col gap-6">
@@ -664,19 +776,25 @@ function DivisionHome({
           {book.code} · {book.active ? 'Open for work.' : 'Closed. The history stays.'}
         </p>
       </div>
-      <ul className="flex flex-col gap-3">
-        {sections.map(([section, label, count]) => (
-          <li key={section}>
-            <button
-              type="button"
-              onClick={() => onOpen(section)}
-              className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-4 py-4 text-left transition-colors hover:bg-muted/40"
-            >
-              <span className="font-medium">{label}</span>
-              <span className="text-sm text-muted-foreground">{count}</span>
-            </button>
-          </li>
-        ))}
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {tiles.map((tile) => {
+          const Icon = tile.icon;
+          return (
+            <li key={tile.section}>
+              <button
+                type="button"
+                onClick={() => onOpen(tile.section)}
+                className={`flex h-36 w-full flex-col justify-between rounded-xl p-4 text-left shadow-[0_12px_28px_-14px_rgba(15,23,42,0.55)] transition hover:-translate-y-0.5 ${tile.className}`}
+              >
+                <Icon className="size-6" aria-hidden />
+                <span>
+                  <span className="block text-2xl font-semibold tabular-nums">{tile.count}</span>
+                  <span className="mt-1 block text-sm font-medium">{tile.label}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
       <Button type="button" variant="outline" onClick={onRename}>
         Rename
@@ -702,57 +820,95 @@ function DivisionHome({
 
 function People({
   book,
-  canMove,
   onBack,
   onPlace,
-  onMove,
+  onTransfer,
   onGrant,
 }: {
   book: Detail;
-  canMove: boolean;
   onBack: () => void;
   onPlace: () => void;
-  onMove: () => void;
+  onTransfer: (userId: string) => void;
   onGrant: () => void;
 }) {
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(WINDOW);
   const field = book.people.filter((person) => person.rank >= 1 && person.rank <= 7);
+  const { matched, shown } = narrow(
+    book.people,
+    query,
+    limit,
+    (person) =>
+      `${person.name} ${person.role} ${person.manager ?? ''} ${person.headquarters ?? ''}`,
+  );
   return (
     <div className="flex flex-col gap-6">
       <Back onClick={onBack} />
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">People in {book.name}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Field people belong to one division. A director can belong to more than one. HR and the
-          distribution head are company-wide, so they are not listed here.
+          Place is for someone who has never been in a division. Transfer takes someone who is
+          already here and moves them into another division. They leave this one. They are not
+          copied.
         </p>
       </div>
-      {book.people.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No one is in this division yet.</p>
+      {book.active && (
+        <div className="flex flex-col gap-2">
+          {field.length > 0 && (
+            <Button type="button" onClick={() => onTransfer('')}>
+              Transfer a person
+            </Button>
+          )}
+          {book.unplaced.length > 0 && book.people.length > 0 && (
+            <Button type="button" variant="outline" onClick={onPlace}>
+              Place a person
+            </Button>
+          )}
+          {book.directors.some((person) => !person.member) && (
+            <Button type="button" variant="outline" onClick={onGrant}>
+              Add a director
+            </Button>
+          )}
+        </div>
+      )}
+      <Search
+        value={query}
+        onChange={(value) => {
+          setQuery(value);
+          setLimit(WINDOW);
+        }}
+        placeholder="Search the people in this division"
+      />
+      <Count shown={shown.length} total={matched.length} noun="people" />
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {book.people.length === 0 ? 'No one is in this division yet.' : 'No one matches.'}
+        </p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {book.people.map((person) => (
-            <li key={person.id} className="rounded-lg border border-border px-4 py-3">
-              <span className="block font-medium">{person.name}</span>
-              <span className="mt-1 block text-sm text-muted-foreground">{personLine(person)}</span>
-            </li>
-          ))}
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {shown.map((person) => {
+            const canTransfer = book.active && person.rank >= 1 && person.rank <= 7;
+            return (
+              <li key={person.id} className={`${BOX} ${TONE.people}`}>
+                <div>
+                  <span className="block font-medium">{person.name}</span>
+                  <span className="mt-1 block text-sm text-white/80">{personLine(person)}</span>
+                </div>
+                {canTransfer && (
+                  <button type="button" className={ON} onClick={() => onTransfer(person.id)}>
+                    Transfer
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
-      {book.active && book.directors.some((person) => !person.member) && (
-        <Button type="button" variant="outline" onClick={onGrant}>
-          Add a director
-        </Button>
-      )}
-      {book.active && book.unplaced.length > 0 && book.people.length > 0 && (
-        <Button type="button" variant="outline" onClick={onPlace}>
-          Place a person
-        </Button>
-      )}
-      {book.active && canMove && field.length > 0 && (
-        <Button type="button" variant="outline" onClick={onMove}>
-          Move a person
-        </Button>
-      )}
+      <More
+        shown={shown.length}
+        total={matched.length}
+        onMore={() => setLimit((n) => n + WINDOW)}
+      />
     </div>
   );
 }
@@ -820,6 +976,7 @@ function MovePerson({
   people,
   books,
   managers,
+  initialUserId,
   busy,
   onBack,
   onSave,
@@ -827,11 +984,12 @@ function MovePerson({
   people: Person[];
   books: Book[];
   managers: Manager[];
+  initialUserId: string;
   busy: boolean;
   onBack: () => void;
   onSave: (userId: string, toDivisionId: string, managerId: string) => void;
 }) {
-  const [userId, setUser] = useState('');
+  const [userId, setUser] = useState(initialUserId);
   const [to, setTo] = useState('');
   const [manager, setManager] = useState('');
   const choices = managers.filter((person) => person.divisionId === to && person.id !== userId);
@@ -845,11 +1003,11 @@ function MovePerson({
     >
       <Back onClick={onBack} />
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Move a person</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Transfer a person</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Finish their open DCR, expense, leave, tour plan, and stock statement first. Past work
-          stays in this division. The new manager must already belong to the destination and be in
-          its sales line.
+          They leave this division and join the one you choose. They are not copied. Finish their
+          open DCR, expense, leave, tour plan, and stock statement first. Past work stays here. The
+          new manager must already belong to the destination.
         </p>
       </div>
       <SearchSelect
@@ -883,7 +1041,7 @@ function MovePerson({
         placeholder="Search a manager"
       />
       <Button type="submit" disabled={busy || !userId || !to || !manager}>
-        Move
+        Transfer
       </Button>
     </form>
   );
@@ -934,46 +1092,70 @@ function Grant({
 
 function Products({
   rows,
-  canMove,
+  open,
   onBack,
-  onMove,
+  onTransfer,
 }: {
   rows: ProductRow[];
-  canMove: boolean;
+  open: boolean;
   onBack: () => void;
-  onMove: () => void;
+  onTransfer: () => void;
 }) {
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(WINDOW);
+  const { matched, shown } = narrow(
+    rows,
+    query,
+    limit,
+    (row) => `${row.code} ${row.name} ${row.category ?? ''}`,
+  );
   return (
     <div className="flex flex-col gap-6">
       <Back onClick={onBack} />
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Products</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Sales already filed stay in this division. Moving a product changes where the next sale is
-          counted. The therapy class stays on the product.
+          Transfer moves a product into another division. Sales already filed stay here. The next
+          sale is counted in the destination. The therapy class stays on the product.
         </p>
       </div>
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No products in this division.</p>
+      {open && rows.length > 0 && (
+        <Button type="button" onClick={onTransfer}>
+          Transfer a product
+        </Button>
+      )}
+      <Search
+        value={query}
+        onChange={(value) => {
+          setQuery(value);
+          setLimit(WINDOW);
+        }}
+        placeholder="Search the products in this division"
+      />
+      <Count shown={shown.length} total={matched.length} noun="products" />
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {rows.length === 0 ? 'No products in this division.' : 'No product matches.'}
+        </p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {rows.map((row) => (
-            <li key={row.id} className="rounded-lg border border-border px-4 py-3">
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {shown.map((row) => (
+            <li key={row.id} className={`${BOX} ${TONE.products}`}>
               <span className="block font-medium">
                 {row.code} · {row.name}
               </span>
-              <span className="mt-1 block text-sm text-muted-foreground">
+              <span className="mt-2 block text-sm text-white/80">
                 {row.category ?? 'No therapy class'}
               </span>
             </li>
           ))}
         </ul>
       )}
-      {canMove && rows.length > 0 && (
-        <Button type="button" variant="outline" onClick={onMove}>
-          Move a product
-        </Button>
-      )}
+      <More
+        shown={shown.length}
+        total={matched.length}
+        onMore={() => setLimit((n) => n + WINDOW)}
+      />
     </div>
   );
 }
@@ -1003,19 +1185,22 @@ function MoveProduct({
     >
       <Back onClick={onBack} />
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Move a product</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Transfer a product</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Future sales use the destination. Sales already filed stay in this division.
+          The product leaves this division. Sales already filed stay here. The next sale is counted
+          in the destination.
         </p>
       </div>
-      <SearchSelect
+      <Finder
         label="Product"
-        testId="move-product"
-        options={products.map((row) => ({ id: row.id, label: `${row.code} · ${row.name}` }))}
-        value={productId ? [productId] : []}
-        onChange={(ids) => setProduct(ids.at(-1) ?? '')}
-        placeholder="Search a product"
+        rows={products.map((row) => ({ id: row.id, name: `${row.code} · ${row.name}` }))}
+        onPick={setProduct}
       />
+      {productId && (
+        <p className="text-sm">
+          Selected: {products.find((row) => row.id === productId)?.name ?? productId}
+        </p>
+      )}
       <SearchSelect
         label="Destination"
         testId="product-destination"
@@ -1025,7 +1210,7 @@ function MoveProduct({
         placeholder="Search a division"
       />
       <Button type="submit" disabled={busy || !productId || !to}>
-        Move
+        Transfer
       </Button>
     </form>
   );
@@ -1048,7 +1233,24 @@ function Customers({
   onAdd: () => void;
   onRemove: (id: string) => void;
 }) {
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(WINDOW);
   const [pending, setPending] = useState<string | null>(null);
+  const noun = title.toLowerCase();
+  const { matched, shown } = narrow(
+    rows,
+    query,
+    limit,
+    (row) => `${row.name} ${row.headquarters ?? ''}`,
+  );
+  const addLabel =
+    title === 'Doctors'
+      ? 'Add a doctor'
+      : title === 'Chemists'
+        ? 'Add a chemist'
+        : 'Add a stockist';
+  const tone =
+    title === 'Doctors' ? TONE.doctors : title === 'Chemists' ? TONE.chemists : TONE.stockists;
   return (
     <div className="flex flex-col gap-6">
       <Back onClick={onBack} />
@@ -1057,35 +1259,54 @@ function Customers({
         <p className="mt-2 text-sm text-muted-foreground">
           {title === 'Stockists'
             ? 'The firm stays one stockist. This division files its own statement. An open statement has to be finished before the stockist can be removed.'
-            : 'The customer stays one record and can be worked by more than one division. Each division keeps its own calls.'}
+            : 'This list is who the division already works. Add searches the company, so the button stays here however long the list is. Removing someone does not delete the record.'}
         </p>
       </div>
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">None in this division yet.</p>
+      {open && (
+        <Button type="button" onClick={onAdd}>
+          {addLabel}
+        </Button>
+      )}
+      <Search
+        value={query}
+        onChange={(value) => {
+          setQuery(value);
+          setLimit(WINDOW);
+        }}
+        placeholder={`Search the ${noun} in this division`}
+      />
+      <Count shown={shown.length} total={matched.length} noun={noun} />
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {rows.length === 0 ? `No ${noun} in this division yet.` : 'No match.'}
+        </p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {rows.map((row) => (
-            <li key={row.id} className="rounded-lg border border-border px-4 py-3">
-              <span className="block font-medium">{row.name}</span>
-              {row.headquarters && (
-                <span className="mt-1 block text-sm text-muted-foreground">{row.headquarters}</span>
-              )}
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {shown.map((row) => (
+            <li key={row.id} className={`${BOX} ${tone}`}>
+              <div>
+                <span className="block font-medium">{row.name}</span>
+                {row.headquarters && (
+                  <span className="mt-1 block text-sm text-white/80">{row.headquarters}</span>
+                )}
+              </div>
               {open && pending === row.id ? (
-                <div className="mt-3 flex gap-2">
-                  <Button type="button" disabled={busy} onClick={() => onRemove(row.id)}>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    className={ON}
+                    disabled={busy}
+                    onClick={() => onRemove(row.id)}
+                  >
                     Remove
-                  </Button>
-                  <Button type="button" variant="outline" onClick={() => setPending(null)}>
+                  </button>
+                  <button type="button" className={ON} onClick={() => setPending(null)}>
                     Cancel
-                  </Button>
+                  </button>
                 </div>
               ) : (
                 open && (
-                  <button
-                    type="button"
-                    className="mt-2 text-sm text-muted-foreground"
-                    onClick={() => setPending(row.id)}
-                  >
+                  <button type="button" className={ON} onClick={() => setPending(row.id)}>
                     Remove
                   </button>
                 )
@@ -1094,11 +1315,11 @@ function Customers({
           ))}
         </ul>
       )}
-      {open && (
-        <Button type="button" variant="outline" onClick={onAdd}>
-          Add {title === 'Doctors' ? 'a doctor' : title === 'Chemists' ? 'a chemist' : 'a stockist'}
-        </Button>
-      )}
+      <More
+        shown={shown.length}
+        total={matched.length}
+        onMore={() => setLimit((n) => n + WINDOW)}
+      />
     </div>
   );
 }
@@ -1121,6 +1342,7 @@ function AddCustomer({
   const [picked, setPicked] = useState('');
   const [territory, setTerritory] = useState('');
   const label = KIND_LABEL[kind];
+  const chosen = rows.find((row) => row.id === picked);
   return (
     <form
       className="flex flex-col gap-6"
@@ -1133,17 +1355,12 @@ function AddCustomer({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Add a {label}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          This does not copy the record. The other division keeps its own calls.
+          Type the name. The company list stays hidden until you search. This does not copy the
+          record. The other division keeps its own calls.
         </p>
       </div>
-      <SearchSelect
-        label={label[0]!.toUpperCase() + label.slice(1)}
-        testId={`assign-${kind}`}
-        options={optionsOf(rows)}
-        value={picked ? [picked] : []}
-        onChange={(ids) => setPicked(ids.at(-1) ?? '')}
-        placeholder={`Search a ${label}`}
-      />
+      <Finder label={label[0]!.toUpperCase() + label.slice(1)} rows={rows} onPick={setPicked} />
+      {chosen && <p className="text-sm">Selected: {chosen.name}</p>}
       {kind !== 'stockists' && (
         <SearchSelect
           label="Headquarters"
@@ -1158,6 +1375,100 @@ function AddCustomer({
         Add
       </Button>
     </form>
+  );
+}
+
+function PickList({
+  label,
+  rows,
+  picked,
+  onPicked,
+}: {
+  label: string;
+  rows: Named[];
+  picked: string[];
+  onPicked: (ids: string[]) => void;
+}) {
+  const chosen = rows.filter((row) => picked.includes(row.id));
+  return (
+    <div className="flex flex-col gap-2">
+      <Finder
+        label={label}
+        rows={rows.filter((row) => !picked.includes(row.id))}
+        onPick={(id) => onPicked([...picked, id])}
+      />
+      {chosen.length > 0 && (
+        <ul className="flex flex-col gap-1 text-sm">
+          {chosen.map((row) => (
+            <li key={row.id} className="flex items-center justify-between gap-3">
+              <span>{row.name}</span>
+              <button
+                type="button"
+                className="text-muted-foreground"
+                onClick={() => onPicked(picked.filter((id) => id !== row.id))}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Finder({
+  label,
+  rows,
+  onPick,
+}: {
+  label: string;
+  rows: Named[];
+  onPick: (id: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(WINDOW);
+  const ready = query.trim().length >= 2;
+  const { matched, shown } = narrow(rows, query, limit, (row) => row.name);
+  return (
+    <div className="flex flex-col gap-2">
+      <Label>{label}</Label>
+      <Search
+        value={query}
+        onChange={(value) => {
+          setQuery(value);
+          setLimit(WINDOW);
+        }}
+        placeholder="Type at least two letters"
+      />
+      {!ready && (
+        <p className="text-sm text-muted-foreground">Type at least two letters of the name.</p>
+      )}
+      {ready && shown.length === 0 && <p className="text-sm text-muted-foreground">No match.</p>}
+      {ready && shown.length > 0 && (
+        <>
+          <Count shown={shown.length} total={matched.length} noun="matches" />
+          <ul className="flex flex-col gap-2">
+            {shown.map((row) => (
+              <li key={row.id}>
+                <button
+                  type="button"
+                  className="w-full rounded-lg border border-border px-4 py-3 text-left hover:bg-muted/40"
+                  onClick={() => onPick(row.id)}
+                >
+                  {row.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <More
+            shown={shown.length}
+            total={matched.length}
+            onMore={() => setLimit((n) => n + WINDOW)}
+          />
+        </>
+      )}
+    </div>
   );
 }
 
@@ -1300,8 +1611,9 @@ function WizardPeople({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Who leads it</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Add the director first. A person already in a division is moved. A person who has never
-          been in one is placed. Their manager is the director you add here.
+          Add the director first. If you then pick someone who already belongs to a division, they
+          are transferred: they leave that division and are not copied. Someone who has never been
+          in a division is placed. Their manager is the director you add here.
         </p>
       </div>
       <SearchSelect
@@ -1371,7 +1683,7 @@ function WizardPeople({
           <ul className="flex flex-col gap-1 text-sm">
             {movers.map((row) => (
               <li key={row.userId}>
-                {nameOf(row.userId)} {row.place ? 'is placed and' : 'moves and'} reports to{' '}
+                {nameOf(row.userId)} {row.place ? 'is placed and' : 'is transferred and'} reports to{' '}
                 {nameOf(row.managerId)}
               </li>
             ))}
@@ -1402,20 +1714,17 @@ function WizardProducts({
     <div className="flex flex-col gap-6">
       <Back onClick={onBack} />
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Which products move</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Which products are transferred</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Products you leave out stay where they are. Sales already filed stay where they were
-          filed. You can skip this.
+          A product you pick leaves its current division. It is not copied. Sales already filed stay
+          where they were filed. You can skip this.
         </p>
       </div>
-      <SearchSelect
+      <PickList
         label="Product"
-        testId="wizard-products"
-        multiple
-        options={products.map((row) => ({ id: row.id, label: `${row.code} · ${row.name}` }))}
-        value={picked}
-        onChange={onPicked}
-        placeholder="Search products"
+        rows={products.map((row) => ({ id: row.id, name: `${row.code} · ${row.name}` }))}
+        picked={picked}
+        onPicked={onPicked}
       />
       <Button type="button" onClick={onNext}>
         Continue
@@ -1467,33 +1776,9 @@ function WizardCustomers({
           this.
         </p>
       </div>
-      <SearchSelect
-        label="Doctors"
-        testId="wizard-doctors"
-        multiple
-        options={optionsOf(doctors)}
-        value={doctorIds}
-        onChange={onDoctors}
-        placeholder="Search doctors"
-      />
-      <SearchSelect
-        label="Chemists"
-        testId="wizard-chemists"
-        multiple
-        options={optionsOf(chemists)}
-        value={chemistIds}
-        onChange={onChemists}
-        placeholder="Search chemists"
-      />
-      <SearchSelect
-        label="Stockists"
-        testId="wizard-stockists"
-        multiple
-        options={optionsOf(stockists)}
-        value={stockistIds}
-        onChange={onStockists}
-        placeholder="Search stockists"
-      />
+      <PickList label="Doctors" rows={doctors} picked={doctorIds} onPicked={onDoctors} />
+      <PickList label="Chemists" rows={chemists} picked={chemistIds} onPicked={onChemists} />
+      <PickList label="Stockists" rows={stockists} picked={stockistIds} onPicked={onStockists} />
       {needsHq && (
         <SearchSelect
           label="Headquarters"
@@ -1551,7 +1836,7 @@ function Review({
       <ul className="flex flex-col gap-2 text-sm">
         <li>{line('Directors', leaders)}</li>
         <li>{line('People placed', placed)}</li>
-        <li>{line('People moving', moving)}</li>
+        <li>{line('People transferred', moving)}</li>
         <li>{line('Products', products)}</li>
         <li>{line('Doctors', doctors)}</li>
         <li>{line('Chemists', chemists)}</li>
@@ -1559,6 +1844,73 @@ function Review({
       </ul>
       <Button type="button" disabled={busy} onClick={onCreate}>
         {busy ? 'Creating…' : 'Create division'}
+      </Button>
+    </div>
+  );
+}
+
+function Search({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <Input
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      aria-label={placeholder}
+    />
+  );
+}
+
+function Count({ shown, total, noun }: { shown: number; total: number; noun: string }) {
+  if (total === 0) return null;
+  const text =
+    shown < total ? `Showing ${shown} of ${total} ${noun}.` : `${total} ${noun} in this division.`;
+  return <p className="text-sm text-muted-foreground">{text}</p>;
+}
+
+function More({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
+  if (shown >= total) return null;
+  return (
+    <Button type="button" variant="outline" onClick={onMore}>
+      Load more
+    </Button>
+  );
+}
+
+function TransferWait({
+  subject,
+  division,
+  onBack,
+  onAdd,
+}: {
+  subject: 'person' | 'product';
+  division: string;
+  onBack: () => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-6">
+      <Back onClick={onBack} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Transfer a {subject === 'person' ? 'person' : 'product'}
+        </h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {subject === 'person'
+            ? `A person already in ${division} would leave it and join the other division. They are not copied, and their past work stays here.`
+            : `A product in ${division} would leave it. Sales already filed stay here.`}{' '}
+          There is no other division yet, so there is nowhere to transfer them.
+        </p>
+      </div>
+      <Button type="button" onClick={onAdd}>
+        Add a division
       </Button>
     </div>
   );

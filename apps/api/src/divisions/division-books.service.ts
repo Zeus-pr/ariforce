@@ -68,6 +68,9 @@ export type DivisionBook = {
   closedAt: string | null;
   fieldPeople: number;
   products: number;
+  doctors: number;
+  chemists: number;
+  stockists: number;
 };
 
 @Injectable()
@@ -83,7 +86,13 @@ export class DivisionBooksService {
             where m.division_id = d.id and m.ended_on is null and m.deleted_at is null
               and division_rank(m.user_id) between 1 and 7) as "fieldPeople",
           (select count(*)::int from products pr
-            where pr.division_id = d.id and pr.deleted_at is null and pr.active) as products
+            where pr.division_id = d.id and pr.deleted_at is null and pr.active) as products,
+          (select count(*)::int from doctor_division_coverage x
+            where x.division_id = d.id and x.ended_on is null and x.deleted_at is null) as doctors,
+          (select count(*)::int from chemist_division_coverage x
+            where x.division_id = d.id and x.ended_on is null and x.deleted_at is null) as chemists,
+          (select count(*)::int from stockist_divisions x
+            where x.division_id = d.id and x.ended_on is null and x.deleted_at is null) as stockists
         from divisions d
         where d.deleted_at is null
         order by d.name`);
@@ -184,7 +193,13 @@ export class DivisionBooksService {
             where m.division_id = d.id and m.ended_on is null and m.deleted_at is null
               and division_rank(m.user_id) between 1 and 7) as "fieldPeople",
           (select count(*)::int from products pr
-            where pr.division_id = d.id and pr.deleted_at is null and pr.active) as products
+            where pr.division_id = d.id and pr.deleted_at is null and pr.active) as products,
+          (select count(*)::int from doctor_division_coverage x
+            where x.division_id = d.id and x.ended_on is null and x.deleted_at is null) as doctors,
+          (select count(*)::int from chemist_division_coverage x
+            where x.division_id = d.id and x.ended_on is null and x.deleted_at is null) as chemists,
+          (select count(*)::int from stockist_divisions x
+            where x.division_id = d.id and x.ended_on is null and x.deleted_at is null) as stockists
         from divisions d
         where d.id = ${id} and d.deleted_at is null`);
       const division = head.rows[0];

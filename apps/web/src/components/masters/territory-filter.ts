@@ -22,6 +22,21 @@ export type TerritoryOptionRow = {
  * When two visible rows share a name, the label adds the level and the parent so they
  * are not identical lines.
  */
+/** Towns under a headquarters. The Doctors and Chemists territory filter. */
+export function masterLocalTerritoryFilterOptions(rows: TerritoryOptionRow[]): {
+  value: string;
+  label: string;
+}[] {
+  const nameOf = new Map(rows.map((r) => [r.id, r.name]));
+  return rows
+    .filter((r) => r.level === HIDDEN_LEVEL)
+    .sort((a, b) => a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id))
+    .map((r) => {
+      const parent = r.parentId ? nameOf.get(r.parentId) : undefined;
+      return { value: r.id, label: parent ? `${r.name} · ${parent}` : r.name };
+    });
+}
+
 export function masterTerritoryFilterOptions(rows: TerritoryOptionRow[]): {
   value: string;
   label: string;
