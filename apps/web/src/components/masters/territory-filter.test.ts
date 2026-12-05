@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { masterTerritoryFilterOptions } from './territory-filter.ts';
+import {
+  masterLocalTerritoryFilterOptions,
+  masterTerritoryFilterOptions,
+} from './territory-filter.ts';
 
 describe('master territory filter', () => {
   const rows = [
@@ -29,7 +32,15 @@ describe('master territory filter', () => {
       { id: 'a2', name: 'Burdwan', level: 'headquarter', parentId: 'wb' },
     ]);
     const byId = Object.fromEntries(options.map((o) => [o.value, o.label]));
-    assert.equal(byId.a1, 'Burdwan · area, West Bengal');
-    assert.equal(byId.a2, 'Burdwan · HQ, West Bengal');
+    assert.equal(byId.a1, 'Burdwan · ABM HQ, West Bengal');
+    assert.equal(byId.a2, 'Burdwan · BM HQ, West Bengal');
+  });
+
+  it('lists only the towns and names the headquarters', () => {
+    const options = masterLocalTerritoryFilterOptions(rows);
+    const byId = Object.fromEntries(options.map((o) => [o.value, o.label]));
+    assert.deepEqual(Object.keys(byId).sort(), ['patch-a', 'patch-b', 'patch-d']);
+    assert.equal(byId['patch-a'], 'Burdwan · Burdwan Anamoy');
+    assert.equal(byId['patch-d'], 'Durgapur · Durgapur');
   });
 });

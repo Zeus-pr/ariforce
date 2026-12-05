@@ -3,14 +3,17 @@ import type { DataSource, FilterDef } from '@/components/data-table/types';
 import { api, apiReady } from '@/lib/api';
 import { MASTERS, type MasterKind, type MasterRow } from './config';
 import type { Lookups } from './lookups';
-import { masterTerritoryFilterOptions } from './territory-filter';
+import {
+  masterLocalTerritoryFilterOptions,
+  masterTerritoryFilterOptions,
+} from './territory-filter';
 
 /** Table column id -> API sort key (`sort=name` / `sort=-name`). */
 const SORT_KEYS: Record<string, string> = { name: 'name', city: 'city', updated: 'updatedAt' };
-/** Table filter id -> API query param. Doctors filter by territory, specialty and category; chemists/stockists by territory. */
+/** Table filter id -> API query param. Doctors and chemists filter by headquarters and territory. */
 const FILTER_PARAMS: Record<MasterKind, string[]> = {
-  doctors: ['territoryId', 'specialtyId', 'categoryId'],
-  chemists: ['territoryId'],
+  doctors: ['territoryId', 'localTerritoryId', 'specialtyId'],
+  chemists: ['territoryId', 'localTerritoryId'],
   stockists: ['territoryId'],
 };
 
@@ -57,10 +60,13 @@ export function masterSource(kind: MasterKind, lk: Lookups): DataSource<MasterRo
       options: masterTerritoryFilterOptions(lk.territories),
     },
   ];
+  if (kind === 'doctors' || kind === 'chemists')
+    filters.push({
+      id: 'localTerritoryId',
+      label: 'Territory',
+      options: masterLocalTerritoryFilterOptions(lk.territories),
+    });
   if (kind === 'doctors')
-    filters.push(
-      { id: 'specialtyId', label: 'Specialty', options: opt(lk.specialties) },
-      { id: 'categoryId', label: 'Category', options: opt(lk.categories) },
-    );
+    filters.push({ id: 'specialtyId', label: 'Specialty', options: opt(lk.specialties) });
   return { searchable: true, sortable: Object.keys(SORT_KEYS), filters, fetch };
 }
