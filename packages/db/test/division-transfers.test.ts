@@ -173,7 +173,7 @@ function describeRun() {
     expect(cats2.rows[0].n).toBe(2);
   });
 
-  it('creates a second division for admins only, and refuses a field person or a repeated code', async () => {
+  it('creates a second division with the next short code, and refuses a field person', async () => {
     const created = await pool.query(`select division_create($1, 'CNS', 'CNS') as id`, [ADMIN]);
     cns = created.rows[0].id as string;
     const adminIn = await pool.query(
@@ -191,14 +191,25 @@ function describeRun() {
     expect(await code(pool, `select division_grant_member($1, $2, $3)`, [ADMIN, BM, cns])).toBe(
       'FIELD_HAS_ONE',
     );
-    expect(await code(pool, `select division_create($1, 'CNS', 'Again')`, [ADMIN])).toBe(
-      'DIVISION_CODE_TAKEN',
-    );
+    const again = await pool.query(`select division_create($1, null, 'CNS') as id`, [ADMIN]);
+    const againCode = await pool.query(`select code from divisions where id = $1`, [
+      again.rows[0].id,
+    ]);
+    expect(againCode.rows[0].code).toBe('CNS2');
     expect(await code(pool, `select division_create($1, 'X', 'X')`, [RBM])).toBe('NOT_ADMIN');
     await pool.query(`select division_grant_member($1, $2, $3)`, [ADMIN, DIRECTOR, cns]);
-    await pool.query(`select division_rename($1, $2, 'CNS Division')`, [ADMIN, cns]);
-    const named = await pool.query(`select code, name from divisions where id = $1`, [cns]);
-    expect(named.rows[0]).toEqual({ code: 'CNS', name: 'CNS Division' });
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('set local role ariforce_app');
+      await client.query(`select set_config('app.current_company_id', $1, true)`, [C]);
+      await client.query(`select division_rename($1, $2, 'Neuropsychiatric')`, [ADMIN, cns]);
+      const named = await client.query(`select code, name from divisions where id = $1`, [cns]);
+      expect(named.rows[0]).toEqual({ code: 'NEUR', name: 'Neuropsychiatric' });
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
   });
 
   it('refuses a person transfer until open work is finished and the new manager is in that division', async () => {

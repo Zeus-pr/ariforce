@@ -18,19 +18,75 @@ type Book = {
   fieldPeople: number;
   products: number;
 };
-type Option = { id: string; name: string };
-type Mover = { userId: string; managerId: string };
+type Person = {
+  id: string;
+  name: string;
+  role: string;
+  rank: number;
+  manager: string | null;
+  headquarters: string | null;
+};
+type Named = { id: string; name: string };
+type ProductRow = { id: string; code: string; name: string; category: string | null };
+type Customer = { id: string; name: string; headquarters: string | null };
+type FieldPerson = Named & { role: string; divisionId: string | null; divisionName: string | null };
+type Manager = Named & { role: string; divisionId: string };
+type Mover = { userId: string; managerId: string; place: boolean };
+type Detail = Book & {
+  people: Person[];
+  productRows: ProductRow[];
+  doctors: Customer[];
+  chemists: Customer[];
+  stockists: Named[];
+  unplaced: (Named & { role: string })[];
+  directors: (Named & { member: boolean })[];
+  unused: boolean;
+};
+type Roster = {
+  directors: Named[];
+  field: FieldPerson[];
+  managers: Manager[];
+  products: (ProductRow & { divisionId: string })[];
+  doctors: Named[];
+  chemists: Named[];
+  stockists: Named[];
+  headquarters: Named[];
+};
+type Kind = 'doctors' | 'chemists' | 'stockists';
+type Section =
+  | 'division'
+  | 'people'
+  | 'place'
+  | 'move-person'
+  | 'grant'
+  | 'products'
+  | 'move-product'
+  | 'doctors'
+  | 'chemists'
+  | 'stockists'
+  | 'rename'
+  | 'close'
+  | 'reopen'
+  | 'delete';
 type Screen =
   | { name: 'home' }
-  | { name: 'division'; id: string }
-  | { name: 'rename'; id: string }
-  | { name: 'move-person'; id: string }
-  | { name: 'move-product'; id: string }
-  | { name: 'assign'; id: string; kind: 'doctors' | 'chemists' | 'stockists' }
-  | { name: 'close'; id: string }
-  | { name: 'wizard'; step: 1 | 2 | 3 | 4 | 5 };
+  | { name: 'wizard'; step: 1 | 2 | 3 | 4 | 5 }
+  | { name: Section; id: string }
+  | { name: 'add'; id: string; kind: Kind };
 
 const WIZARD = ['Name', 'People', 'Products', 'Customers', 'Review'] as const;
+const KIND_LABEL: Record<Kind, string> = {
+  doctors: 'doctor',
+  chemists: 'chemist',
+  stockists: 'stockist',
+};
+
+async function read(path: string) {
+  const res = await fetch(`${API_URL}${path}`, { credentials: 'include' });
+  const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+  if (!res.ok) throw new Error(json.error?.message || 'That did not load.');
+  return json;
+}
 
 async function post(path: string, body?: unknown) {
   const res = await fetch(`${API_URL}/v1/division-books${path}`, {
@@ -51,23 +107,31 @@ function message(e: unknown) {
   return toApiError(e).message || 'That did not work. Try again.';
 }
 
-function optionsOf(rows: Option[]) {
+function optionsOf(rows: Named[]) {
   return rows.map((row) => ({ id: row.id, label: row.name }));
+}
+
+function screenKey(screen: Screen) {
+  if (screen.name === 'home') return 'home';
+  if (screen.name === 'wizard') return `wizard-${screen.step}`;
+  if (screen.name === 'add') return `add-${screen.kind}-${screen.id}`;
+  return `${screen.name}-${screen.id}`;
+}
+
+function personLine(person: Person) {
+  const manager = person.manager ? `Reports to ${person.manager}` : 'No manager';
+  const hq = person.headquarters ?? 'No headquarters';
+  return `${person.role} · ${manager} · ${hq}`;
 }
 
 export function DivisionsDesk() {
   const reduce = useReducedMotion();
   const [books, setBooks] = useState<Book[]>([]);
-  const [people, setPeople] = useState<Option[]>([]);
-  const [products, setProducts] = useState<Option[]>([]);
-  const [doctors, setDoctors] = useState<Option[]>([]);
-  const [chemists, setChemists] = useState<Option[]>([]);
-  const [stockists, setStockists] = useState<Option[]>([]);
-  const [places, setPlaces] = useState<Option[]>([]);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [roster, setRoster] = useState<Roster | null>(null);
   const [screen, setScreen] = useState<Screen>({ name: 'home' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
   const [leaders, setLeaders] = useState<string[]>([]);
   const [movers, setMovers] = useState<Mover[]>([]);
@@ -80,39 +144,29 @@ export function DivisionsDesk() {
   const [territoryId, setTerritoryId] = useState('');
 
   const load = useCallback(async () => {
-    const res = await fetch(`${API_URL}/v1/division-books`, { credentials: 'include' });
-    const json = (await res.json()) as { items?: Book[]; error?: { message?: string } };
-    if (!res.ok) throw new Error(json.error?.message || 'The division list did not load.');
+    const json = (await read('/v1/division-books')) as { items?: Book[] };
     setBooks(json.items ?? []);
+  }, []);
+
+  const loadRoster = useCallback(async () => {
+    const json = (await read('/v1/division-books/roster')) as Roster;
+    setRoster(json);
+  }, []);
+
+  const loadBook = useCallback(async (id: string) => {
+    const json = (await read(`/v1/division-books/${id}`)) as Detail;
+    setDetail(json);
   }, []);
 
   useEffect(() => {
     void load().catch((e: Error) => setError(e.message));
-    const take = (path: string, setter: (rows: Option[]) => void) => {
-      void (async () => {
-        const rows: Option[] = [];
-        let cursor: string | null = null;
-        do {
-          const query = new URLSearchParams({ limit: '100', sort: 'name' });
-          if (cursor) query.set('cursor', cursor);
-          const res = await fetch(`${API_URL}${path}?${query}`, { credentials: 'include' });
-          const json = (await res.json()) as {
-            items?: { id: string; name: string }[];
-            nextCursor?: string | null;
-          };
-          rows.push(...(json.items ?? []).map((row) => ({ id: row.id, name: row.name })));
-          cursor = json.nextCursor ?? null;
-        } while (cursor);
-        setter(rows);
-      })().catch(() => setter([]));
-    };
-    take('/v1/users', setPeople);
-    take('/v1/products', setProducts);
-    take('/v1/doctors', setDoctors);
-    take('/v1/chemists', setChemists);
-    take('/v1/stockists', setStockists);
-    take('/v1/territories', setPlaces);
-  }, [load]);
+    void loadRoster().catch(() => setRoster(null));
+  }, [load, loadRoster]);
+
+  useEffect(() => {
+    if (screen.name === 'home' || screen.name === 'wizard') return;
+    void loadBook(screen.id).catch((e: Error) => setError(e.message));
+  }, [loadBook, screen]);
 
   const go = (next: Screen) => {
     setError(null);
@@ -125,6 +179,8 @@ export function DivisionsDesk() {
     try {
       await fn();
       await load();
+      await loadRoster();
+      if (next.name !== 'home' && next.name !== 'wizard') await loadBook(next.id);
       toast.success(done);
       go(next);
     } catch (e) {
@@ -134,10 +190,12 @@ export function DivisionsDesk() {
     }
   };
 
-  const nameOf = (rows: Option[], id: string) => rows.find((row) => row.id === id)?.name ?? id;
-  const book = (id: string) => books.find((item) => item.id === id);
+  const current =
+    detail && screen.name !== 'home' && screen.name !== 'wizard' && detail.id === screen.id
+      ? detail
+      : null;
+  const others = (id: string) => books.filter((item) => item.id !== id && item.active);
   const resetWizard = () => {
-    setCode('');
     setTitle('');
     setLeaders([]);
     setMovers([]);
@@ -151,12 +209,12 @@ export function DivisionsDesk() {
   };
 
   const createDivision = async () => {
-    const created = await post('', { code, name: title });
+    const created = await post('', { name: title });
     const id = created.id;
     if (!id) throw new Error('The division was not created.');
     for (const leader of leaders) await post(`/${id}/grant`, { userId: leader });
     for (const mover of movers) {
-      await post('/transfer-person', {
+      await post(mover.place ? '/place-person' : '/transfer-person', {
         userId: mover.userId,
         toDivisionId: id,
         managerId: mover.managerId,
@@ -177,15 +235,12 @@ export function DivisionsDesk() {
   };
 
   const step = screen.name === 'wizard' ? screen.step : 0;
+  const nameOf = (rows: Named[], id: string) => rows.find((row) => row.id === id)?.name ?? id;
 
   return (
     <AnimatePresence mode="wait">
       <motion.div
-        key={
-          screen.name === 'wizard'
-            ? `wizard-${screen.step}`
-            : screen.name + ('id' in screen ? screen.id : '')
-        }
+        key={screenKey(screen)}
         initial={reduce ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         exit={reduce ? undefined : { opacity: 0, y: -8 }}
@@ -212,122 +267,246 @@ export function DivisionsDesk() {
             }}
           />
         )}
-        {screen.name === 'division' && book(screen.id) && (
+        {screen.name === 'division' && current && (
           <DivisionHome
-            book={book(screen.id)!}
-            alone={books.length < 2}
+            book={current}
             onBack={() => go({ name: 'home' })}
-            onRename={() => go({ name: 'rename', id: screen.id })}
-            onMovePerson={() => go({ name: 'move-person', id: screen.id })}
-            onMoveProduct={() => go({ name: 'move-product', id: screen.id })}
-            onAssign={(kind) => go({ name: 'assign', id: screen.id, kind })}
-            onClose={() => go({ name: 'close', id: screen.id })}
+            onOpen={(section) => go({ name: section, id: current.id })}
+            onRename={() => go({ name: 'rename', id: current.id })}
+            onClose={() => go({ name: 'close', id: current.id })}
+            onReopen={() => go({ name: 'reopen', id: current.id })}
+            onDelete={() => go({ name: 'delete', id: current.id })}
           />
         )}
-        {screen.name === 'rename' && book(screen.id) && (
-          <Rename
-            book={book(screen.id)!}
+        {screen.name === 'people' && current && (
+          <People
+            book={current}
+            canMove={others(current.id).length > 0}
+            onBack={() => go({ name: 'division', id: current.id })}
+            onPlace={() => go({ name: 'place', id: current.id })}
+            onMove={() => go({ name: 'move-person', id: current.id })}
+            onGrant={() => go({ name: 'grant', id: current.id })}
+          />
+        )}
+        {screen.name === 'place' && current && (
+          <Place
+            people={current.unplaced}
+            managers={current.people}
             busy={busy}
-            onBack={() => go({ name: 'division', id: screen.id })}
-            onSave={(name) =>
-              void run(() => post(`/${screen.id}/rename`, { name }), 'The name is updated.', {
-                name: 'division',
-                id: screen.id,
+            onBack={() => go({ name: 'people', id: current.id })}
+            onSave={(userId, manager) =>
+              void run(
+                () =>
+                  post('/place-person', {
+                    userId,
+                    toDivisionId: current.id,
+                    managerId: manager,
+                  }),
+                'Placed in this division.',
+                { name: 'people', id: current.id },
+              )
+            }
+          />
+        )}
+        {screen.name === 'move-person' && current && roster && (
+          <MovePerson
+            people={current.people.filter((person) => person.rank >= 1 && person.rank <= 7)}
+            books={others(current.id)}
+            managers={roster.managers}
+            busy={busy}
+            onBack={() => go({ name: 'people', id: current.id })}
+            onSave={(userId, toDivisionId, manager) =>
+              void run(
+                () => post('/transfer-person', { userId, toDivisionId, managerId: manager }),
+                'Moved. Their past work stays here.',
+                { name: 'people', id: current.id },
+              )
+            }
+          />
+        )}
+        {screen.name === 'grant' && current && (
+          <Grant
+            directors={current.directors.filter((person) => !person.member)}
+            busy={busy}
+            onBack={() => go({ name: 'people', id: current.id })}
+            onSave={(userId) =>
+              void run(() => post(`/${current.id}/grant`, { userId }), 'Director added.', {
+                name: 'people',
+                id: current.id,
               })
             }
           />
         )}
-        {screen.name === 'move-person' && (
-          <MovePerson
-            people={people}
-            books={books.filter((item) => item.id !== screen.id)}
-            busy={busy}
-            onBack={() => go({ name: 'division', id: screen.id })}
-            onSave={(userId, toDivisionId, nextManager) =>
-              void run(
-                () => post('/transfer-person', { userId, toDivisionId, managerId: nextManager }),
-                'Transferred. Work already filed stays here.',
-                { name: 'division', id: screen.id },
-              )
-            }
+        {screen.name === 'products' && current && (
+          <Products
+            rows={current.productRows}
+            canMove={others(current.id).length > 0 && current.active}
+            onBack={() => go({ name: 'division', id: current.id })}
+            onMove={() => go({ name: 'move-product', id: current.id })}
           />
         )}
-        {screen.name === 'move-product' && (
+        {screen.name === 'move-product' && current && (
           <MoveProduct
-            products={products}
-            books={books.filter((item) => item.id !== screen.id)}
+            products={current.productRows}
+            books={others(current.id)}
             busy={busy}
-            onBack={() => go({ name: 'division', id: screen.id })}
+            onBack={() => go({ name: 'products', id: current.id })}
             onSave={(productId, toDivisionId) =>
               void run(
                 () => post('/move-product', { productId, toDivisionId }),
-                'Future sales use the new division. Sales already filed stay here.',
-                { name: 'division', id: screen.id },
+                'Product moved. Sales already filed stay here.',
+                { name: 'products', id: current.id },
               )
             }
           />
         )}
-        {screen.name === 'assign' && (
-          <Assign
-            kind={screen.kind}
-            people={
-              screen.kind === 'doctors'
-                ? doctors
-                : screen.kind === 'chemists'
-                  ? chemists
-                  : stockists
-            }
-            places={places}
+        {screen.name === 'doctors' && current && (
+          <Customers
+            title="Doctors"
+            rows={current.doctors}
             busy={busy}
-            onBack={() => go({ name: 'division', id: screen.id })}
+            open={current.active}
+            onBack={() => go({ name: 'division', id: current.id })}
+            onAdd={() => go({ name: 'add', id: current.id, kind: 'doctors' })}
+            onRemove={(doctorId) =>
+              void run(
+                () => post(`/doctors/${doctorId}/uncover`, { divisionId: current.id }),
+                'Doctor removed from this division.',
+                { name: 'doctors', id: current.id },
+              )
+            }
+          />
+        )}
+        {screen.name === 'chemists' && current && (
+          <Customers
+            title="Chemists"
+            rows={current.chemists}
+            busy={busy}
+            open={current.active}
+            onBack={() => go({ name: 'division', id: current.id })}
+            onAdd={() => go({ name: 'add', id: current.id, kind: 'chemists' })}
+            onRemove={(chemistId) =>
+              void run(
+                () => post(`/chemists/${chemistId}/uncover`, { divisionId: current.id }),
+                'Chemist removed from this division.',
+                { name: 'chemists', id: current.id },
+              )
+            }
+          />
+        )}
+        {screen.name === 'stockists' && current && (
+          <Customers
+            title="Stockists"
+            rows={current.stockists.map((row) => ({ ...row, headquarters: null }))}
+            busy={busy}
+            open={current.active}
+            onBack={() => go({ name: 'division', id: current.id })}
+            onAdd={() => go({ name: 'add', id: current.id, kind: 'stockists' })}
+            onRemove={(stockistId) =>
+              void run(
+                () => post('/stockists/unlink', { stockistId, divisionId: current.id }),
+                'Stockist removed from this division.',
+                { name: 'stockists', id: current.id },
+              )
+            }
+          />
+        )}
+        {screen.name === 'add' && current && roster && (
+          <AddCustomer
+            kind={screen.kind}
+            rows={available(roster, current, screen.kind)}
+            places={roster.headquarters}
+            busy={busy}
+            onBack={() => go({ name: screen.kind, id: current.id })}
             onSave={(picked, territory) =>
               void run(
                 async () => {
                   if (screen.kind === 'stockists') {
-                    await post('/stockists/link', { stockistId: picked, divisionId: screen.id });
+                    await post('/stockists/link', { stockistId: picked, divisionId: current.id });
                     return;
                   }
                   await post(`/${screen.kind}/${picked}/cover`, {
-                    divisionId: screen.id,
+                    divisionId: current.id,
                     territoryId: territory,
                   });
                 },
-                'Assigned to this division.',
-                { name: 'division', id: screen.id },
+                'Added to this division.',
+                { name: screen.kind, id: current.id },
               )
             }
           />
         )}
-        {screen.name === 'close' && book(screen.id) && (
-          <Close
-            book={book(screen.id)!}
+        {screen.name === 'rename' && current && (
+          <Rename
+            book={current}
             busy={busy}
-            onBack={() => go({ name: 'division', id: screen.id })}
+            onBack={() => go({ name: 'division', id: current.id })}
+            onSave={(name) =>
+              void run(
+                () => post(`/${current.id}/rename`, { name }),
+                'Name saved. The short code follows the name.',
+                { name: 'division', id: current.id },
+              )
+            }
+          />
+        )}
+        {screen.name === 'close' && current && (
+          <Confirm
+            title={`Close ${current.name}`}
+            body="New work stops. Calls, sales, and statements already filed stay. You can reopen it."
+            action="Close division"
+            busy={busy}
+            onBack={() => go({ name: 'division', id: current.id })}
             onSave={() =>
-              void run(() => post(`/${screen.id}/close`), 'Closed. The history stays.', {
+              void run(() => post(`/${current.id}/close`), 'Closed. The history stays.', {
                 name: 'home',
               })
             }
           />
         )}
+        {screen.name === 'reopen' && current && (
+          <Confirm
+            title={`Reopen ${current.name}`}
+            body="Work can start again. The people, products, and customers that were here stay."
+            action="Reopen division"
+            busy={busy}
+            onBack={() => go({ name: 'division', id: current.id })}
+            onSave={() =>
+              void run(() => post(`/${current.id}/reopen`), 'Reopened.', {
+                name: 'division',
+                id: current.id,
+              })
+            }
+          />
+        )}
+        {screen.name === 'delete' && current && (
+          <Confirm
+            title={`Delete ${current.name}`}
+            body="This division has never been used. Deleting it removes it from the list."
+            action="Delete division"
+            busy={busy}
+            onBack={() => go({ name: 'division', id: current.id })}
+            onSave={() =>
+              void run(() => post(`/${current.id}/delete`), 'Deleted.', { name: 'home' })
+            }
+          />
+        )}
         {screen.name === 'wizard' && screen.step === 1 && (
           <WizardName
-            code={code}
             title={title}
-            onCode={setCode}
             onTitle={setTitle}
             onBack={() => go({ name: 'home' })}
             onNext={() => go({ name: 'wizard', step: 2 })}
           />
         )}
-        {screen.name === 'wizard' && screen.step === 2 && (
+        {screen.name === 'wizard' && screen.step === 2 && roster && (
           <WizardPeople
-            people={people}
+            directors={roster.directors}
+            field={roster.field}
             leaders={leaders}
             movers={movers}
             personId={personId}
             managerId={managerId}
-            nameOf={(id) => nameOf(people, id)}
             onLeaders={setLeaders}
             onMovers={setMovers}
             onPerson={setPersonId}
@@ -336,22 +515,21 @@ export function DivisionsDesk() {
             onNext={() => go({ name: 'wizard', step: 3 })}
           />
         )}
-        {screen.name === 'wizard' && screen.step === 3 && (
+        {screen.name === 'wizard' && screen.step === 3 && roster && (
           <WizardProducts
-            products={products}
+            products={roster.products}
             picked={productIds}
             onPicked={setProductIds}
-            nameOf={(id) => nameOf(products, id)}
             onBack={() => go({ name: 'wizard', step: 2 })}
             onNext={() => go({ name: 'wizard', step: 4 })}
           />
         )}
-        {screen.name === 'wizard' && screen.step === 4 && (
+        {screen.name === 'wizard' && screen.step === 4 && roster && (
           <WizardCustomers
-            doctors={doctors}
-            chemists={chemists}
-            stockists={stockists}
-            places={places}
+            doctors={roster.doctors}
+            chemists={roster.chemists}
+            stockists={roster.stockists}
+            places={roster.headquarters}
             doctorIds={doctorIds}
             chemistIds={chemistIds}
             stockistIds={stockistIds}
@@ -364,28 +542,44 @@ export function DivisionsDesk() {
             onNext={() => go({ name: 'wizard', step: 5 })}
           />
         )}
-        {screen.name === 'wizard' && screen.step === 5 && (
+        {screen.name === 'wizard' && screen.step === 5 && roster && (
           <Review
             title={title}
-            code={code}
-            leaders={leaders.map((id) => nameOf(people, id))}
-            movers={movers.map((mover) => nameOf(people, mover.userId))}
-            products={productIds.map((id) => nameOf(products, id))}
-            doctors={doctorIds.map((id) => nameOf(doctors, id))}
-            chemists={chemistIds.map((id) => nameOf(chemists, id))}
-            stockists={stockistIds.map((id) => nameOf(stockists, id))}
+            leaders={leaders.map((id) => nameOf(roster.directors, id))}
+            placed={movers
+              .filter((row) => row.place)
+              .map((row) => nameOf(roster.field, row.userId))}
+            moving={movers
+              .filter((row) => !row.place)
+              .map((row) => nameOf(roster.field, row.userId))}
+            products={productIds.map((id) => nameOf(roster.products, id))}
+            doctors={doctorIds.map((id) => nameOf(roster.doctors, id))}
+            chemists={chemistIds.map((id) => nameOf(roster.chemists, id))}
+            stockists={stockistIds.map((id) => nameOf(roster.stockists, id))}
             busy={busy}
             onBack={() => go({ name: 'wizard', step: 4 })}
-            onCreate={() =>
-              void run(createDivision, `${title} is ready.`, { name: 'home' }).then(() =>
-                resetWizard(),
-              )
-            }
+            onCreate={() => void run(createDivision, 'Division created.', { name: 'home' })}
           />
+        )}
+        {screen.name !== 'home' && screen.name !== 'wizard' && !current && !error && (
+          <p className="text-sm text-muted-foreground">Loading this division.</p>
         )}
       </motion.div>
     </AnimatePresence>
   );
+}
+
+function available(roster: Roster, detail: Detail, kind: Kind) {
+  if (kind === 'doctors') {
+    const have = new Set(detail.doctors.map((row) => row.id));
+    return roster.doctors.filter((row) => !have.has(row.id));
+  }
+  if (kind === 'chemists') {
+    const have = new Set(detail.chemists.map((row) => row.id));
+    return roster.chemists.filter((row) => !have.has(row.id));
+  }
+  const have = new Set(detail.stockists.map((row) => row.id));
+  return roster.stockists.filter((row) => !have.has(row.id));
 }
 
 function Home({
@@ -402,8 +596,8 @@ function Home({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Divisions</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          A division is a field force. The products you sell today sit in one division. You can
-          rename it, or add another field force when you are ready.
+          A division is a field force. Open one to see its people, products, doctors, chemists, and
+          stockists.
         </p>
       </div>
       {books.length === 0 ? (
@@ -437,58 +631,533 @@ function Home({
 
 function DivisionHome({
   book,
-  alone,
   onBack,
+  onOpen,
   onRename,
-  onMovePerson,
-  onMoveProduct,
-  onAssign,
   onClose,
+  onReopen,
+  onDelete,
 }: {
-  book: Book;
-  alone: boolean;
+  book: Detail;
   onBack: () => void;
+  onOpen: (section: 'people' | 'products' | 'doctors' | 'chemists' | 'stockists') => void;
   onRename: () => void;
-  onMovePerson: () => void;
-  onMoveProduct: () => void;
-  onAssign: (kind: 'doctors' | 'chemists' | 'stockists') => void;
   onClose: () => void;
+  onReopen: () => void;
+  onDelete: () => void;
 }) {
-  const actions = [
-    ['Rename', onRename],
-    ...(!alone
-      ? [
-          ['Move a person', onMovePerson],
-          ['Move a product', onMoveProduct],
-          ['Add a doctor', () => onAssign('doctors')],
-          ['Add a chemist', () => onAssign('chemists')],
-          ['Add a stockist', () => onAssign('stockists')],
-        ]
-      : []),
-  ] as [string, () => void][];
+  const sections: ['people' | 'products' | 'doctors' | 'chemists' | 'stockists', string, number][] =
+    [
+      ['people', 'People', book.people.length],
+      ['products', 'Products', book.productRows.length],
+      ['doctors', 'Doctors', book.doctors.length],
+      ['chemists', 'Chemists', book.chemists.length],
+      ['stockists', 'Stockists', book.stockists.length],
+    ];
+  const empty = book.fieldPeople === 0 && book.productRows.length === 0;
   return (
     <div className="flex flex-col gap-6">
       <Back onClick={onBack} />
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{book.name}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {book.code} · {book.fieldPeople} field {book.fieldPeople === 1 ? 'person' : 'people'} ·{' '}
-          {book.products} products. {book.active ? 'Open for work.' : 'Closed. The history stays.'}
+          {book.code} · {book.active ? 'Open for work.' : 'Closed. The history stays.'}
         </p>
       </div>
-      <div className="flex flex-col gap-2">
-        {actions.map(([label, action]) => (
-          <Button key={label} type="button" variant="outline" onClick={action}>
-            {label}
-          </Button>
+      <ul className="flex flex-col gap-3">
+        {sections.map(([section, label, count]) => (
+          <li key={section}>
+            <button
+              type="button"
+              onClick={() => onOpen(section)}
+              className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-4 py-4 text-left transition-colors hover:bg-muted/40"
+            >
+              <span className="font-medium">{label}</span>
+              <span className="text-sm text-muted-foreground">{count}</span>
+            </button>
+          </li>
         ))}
-        {!alone && book.fieldPeople === 0 && book.products === 0 && (
-          <Button type="button" variant="outline" onClick={onClose}>
-            Close this division
-          </Button>
-        )}
-      </div>
+      </ul>
+      <Button type="button" variant="outline" onClick={onRename}>
+        Rename
+      </Button>
+      {book.active && empty && (
+        <Button type="button" variant="outline" onClick={onClose}>
+          Close this division
+        </Button>
+      )}
+      {!book.active && (
+        <Button type="button" variant="outline" onClick={onReopen}>
+          Reopen this division
+        </Button>
+      )}
+      {book.unused && (
+        <Button type="button" variant="outline" onClick={onDelete}>
+          Delete this division
+        </Button>
+      )}
     </div>
+  );
+}
+
+function People({
+  book,
+  canMove,
+  onBack,
+  onPlace,
+  onMove,
+  onGrant,
+}: {
+  book: Detail;
+  canMove: boolean;
+  onBack: () => void;
+  onPlace: () => void;
+  onMove: () => void;
+  onGrant: () => void;
+}) {
+  const field = book.people.filter((person) => person.rank >= 1 && person.rank <= 7);
+  return (
+    <div className="flex flex-col gap-6">
+      <Back onClick={onBack} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">People in {book.name}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Field people belong to one division. A director can belong to more than one. HR and the
+          distribution head are company-wide, so they are not listed here.
+        </p>
+      </div>
+      {book.people.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No one is in this division yet.</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {book.people.map((person) => (
+            <li key={person.id} className="rounded-lg border border-border px-4 py-3">
+              <span className="block font-medium">{person.name}</span>
+              <span className="mt-1 block text-sm text-muted-foreground">{personLine(person)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {book.active && book.directors.some((person) => !person.member) && (
+        <Button type="button" variant="outline" onClick={onGrant}>
+          Add a director
+        </Button>
+      )}
+      {book.active && book.unplaced.length > 0 && book.people.length > 0 && (
+        <Button type="button" variant="outline" onClick={onPlace}>
+          Place a person
+        </Button>
+      )}
+      {book.active && canMove && field.length > 0 && (
+        <Button type="button" variant="outline" onClick={onMove}>
+          Move a person
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Place({
+  people,
+  managers,
+  busy,
+  onBack,
+  onSave,
+}: {
+  people: (Named & { role: string })[];
+  managers: Person[];
+  busy: boolean;
+  onBack: () => void;
+  onSave: (userId: string, managerId: string) => void;
+}) {
+  const [userId, setUser] = useState('');
+  const [manager, setManager] = useState('');
+  return (
+    <form
+      className="flex flex-col gap-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(userId, manager);
+      }}
+    >
+      <Back onClick={onBack} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Place a person</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          This person has never been in a division. Their manager has to already belong here, and
+          they cannot report to themselves.
+        </p>
+      </div>
+      <SearchSelect
+        label="Person"
+        testId="place-person"
+        options={people.map((person) => ({
+          id: person.id,
+          label: `${person.name} · ${person.role}`,
+        }))}
+        value={userId ? [userId] : []}
+        onChange={(ids) => setUser(ids.at(-1) ?? '')}
+        placeholder="Search a person"
+      />
+      <SearchSelect
+        label="Manager"
+        testId="place-manager"
+        options={managers
+          .filter((person) => person.id !== userId)
+          .map((person) => ({ id: person.id, label: `${person.name} · ${person.role}` }))}
+        value={manager ? [manager] : []}
+        onChange={(ids) => setManager(ids.at(-1) ?? '')}
+        placeholder="Search their manager"
+      />
+      <Button type="submit" disabled={busy || !userId || !manager}>
+        Place
+      </Button>
+    </form>
+  );
+}
+
+function MovePerson({
+  people,
+  books,
+  managers,
+  busy,
+  onBack,
+  onSave,
+}: {
+  people: Person[];
+  books: Book[];
+  managers: Manager[];
+  busy: boolean;
+  onBack: () => void;
+  onSave: (userId: string, toDivisionId: string, managerId: string) => void;
+}) {
+  const [userId, setUser] = useState('');
+  const [to, setTo] = useState('');
+  const [manager, setManager] = useState('');
+  const choices = managers.filter((person) => person.divisionId === to && person.id !== userId);
+  return (
+    <form
+      className="flex flex-col gap-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(userId, to, manager);
+      }}
+    >
+      <Back onClick={onBack} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Move a person</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Finish their open DCR, expense, leave, tour plan, and stock statement first. Past work
+          stays in this division. The new manager must already belong to the destination and be in
+          its sales line.
+        </p>
+      </div>
+      <SearchSelect
+        label="Person"
+        testId="move-person"
+        options={people.map((person) => ({ id: person.id, label: person.name }))}
+        value={userId ? [userId] : []}
+        onChange={(ids) => setUser(ids.at(-1) ?? '')}
+        placeholder="Search a person"
+      />
+      <SearchSelect
+        label="Destination"
+        testId="move-destination"
+        options={books.map((item) => ({ id: item.id, label: item.name }))}
+        value={to ? [to] : []}
+        onChange={(ids) => {
+          setTo(ids.at(-1) ?? '');
+          setManager('');
+        }}
+        placeholder="Search a division"
+      />
+      <SearchSelect
+        label="New manager"
+        testId="move-manager"
+        options={choices.map((person) => ({
+          id: person.id,
+          label: `${person.name} · ${person.role}`,
+        }))}
+        value={manager ? [manager] : []}
+        onChange={(ids) => setManager(ids.at(-1) ?? '')}
+        placeholder="Search a manager"
+      />
+      <Button type="submit" disabled={busy || !userId || !to || !manager}>
+        Move
+      </Button>
+    </form>
+  );
+}
+
+function Grant({
+  directors,
+  busy,
+  onBack,
+  onSave,
+}: {
+  directors: Named[];
+  busy: boolean;
+  onBack: () => void;
+  onSave: (userId: string) => void;
+}) {
+  const [userId, setUser] = useState('');
+  return (
+    <form
+      className="flex flex-col gap-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(userId);
+      }}
+    >
+      <Back onClick={onBack} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Add a director</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          A director can belong to more than one division. A field person belongs to one, so they
+          are moved instead of added.
+        </p>
+      </div>
+      <SearchSelect
+        label="Director"
+        testId="grant-director"
+        options={optionsOf(directors)}
+        value={userId ? [userId] : []}
+        onChange={(ids) => setUser(ids.at(-1) ?? '')}
+        placeholder="Search a director"
+      />
+      <Button type="submit" disabled={busy || !userId}>
+        Add
+      </Button>
+    </form>
+  );
+}
+
+function Products({
+  rows,
+  canMove,
+  onBack,
+  onMove,
+}: {
+  rows: ProductRow[];
+  canMove: boolean;
+  onBack: () => void;
+  onMove: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-6">
+      <Back onClick={onBack} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Products</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Sales already filed stay in this division. Moving a product changes where the next sale is
+          counted. The therapy class stays on the product.
+        </p>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No products in this division.</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {rows.map((row) => (
+            <li key={row.id} className="rounded-lg border border-border px-4 py-3">
+              <span className="block font-medium">
+                {row.code} · {row.name}
+              </span>
+              <span className="mt-1 block text-sm text-muted-foreground">
+                {row.category ?? 'No therapy class'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {canMove && rows.length > 0 && (
+        <Button type="button" variant="outline" onClick={onMove}>
+          Move a product
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function MoveProduct({
+  products,
+  books,
+  busy,
+  onBack,
+  onSave,
+}: {
+  products: ProductRow[];
+  books: Book[];
+  busy: boolean;
+  onBack: () => void;
+  onSave: (productId: string, toDivisionId: string) => void;
+}) {
+  const [productId, setProduct] = useState('');
+  const [to, setTo] = useState('');
+  return (
+    <form
+      className="flex flex-col gap-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(productId, to);
+      }}
+    >
+      <Back onClick={onBack} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Move a product</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Future sales use the destination. Sales already filed stay in this division.
+        </p>
+      </div>
+      <SearchSelect
+        label="Product"
+        testId="move-product"
+        options={products.map((row) => ({ id: row.id, label: `${row.code} · ${row.name}` }))}
+        value={productId ? [productId] : []}
+        onChange={(ids) => setProduct(ids.at(-1) ?? '')}
+        placeholder="Search a product"
+      />
+      <SearchSelect
+        label="Destination"
+        testId="product-destination"
+        options={books.map((item) => ({ id: item.id, label: item.name }))}
+        value={to ? [to] : []}
+        onChange={(ids) => setTo(ids.at(-1) ?? '')}
+        placeholder="Search a division"
+      />
+      <Button type="submit" disabled={busy || !productId || !to}>
+        Move
+      </Button>
+    </form>
+  );
+}
+
+function Customers({
+  title,
+  rows,
+  busy,
+  open,
+  onBack,
+  onAdd,
+  onRemove,
+}: {
+  title: string;
+  rows: Customer[];
+  busy: boolean;
+  open: boolean;
+  onBack: () => void;
+  onAdd: () => void;
+  onRemove: (id: string) => void;
+}) {
+  const [pending, setPending] = useState<string | null>(null);
+  return (
+    <div className="flex flex-col gap-6">
+      <Back onClick={onBack} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {title === 'Stockists'
+            ? 'The firm stays one stockist. This division files its own statement. An open statement has to be finished before the stockist can be removed.'
+            : 'The customer stays one record and can be worked by more than one division. Each division keeps its own calls.'}
+        </p>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">None in this division yet.</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {rows.map((row) => (
+            <li key={row.id} className="rounded-lg border border-border px-4 py-3">
+              <span className="block font-medium">{row.name}</span>
+              {row.headquarters && (
+                <span className="mt-1 block text-sm text-muted-foreground">{row.headquarters}</span>
+              )}
+              {open && pending === row.id ? (
+                <div className="mt-3 flex gap-2">
+                  <Button type="button" disabled={busy} onClick={() => onRemove(row.id)}>
+                    Remove
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => setPending(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                open && (
+                  <button
+                    type="button"
+                    className="mt-2 text-sm text-muted-foreground"
+                    onClick={() => setPending(row.id)}
+                  >
+                    Remove
+                  </button>
+                )
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <Button type="button" variant="outline" onClick={onAdd}>
+          Add {title === 'Doctors' ? 'a doctor' : title === 'Chemists' ? 'a chemist' : 'a stockist'}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function AddCustomer({
+  kind,
+  rows,
+  places,
+  busy,
+  onBack,
+  onSave,
+}: {
+  kind: Kind;
+  rows: Named[];
+  places: Named[];
+  busy: boolean;
+  onBack: () => void;
+  onSave: (id: string, territoryId: string) => void;
+}) {
+  const [picked, setPicked] = useState('');
+  const [territory, setTerritory] = useState('');
+  const label = KIND_LABEL[kind];
+  return (
+    <form
+      className="flex flex-col gap-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(picked, territory);
+      }}
+    >
+      <Back onClick={onBack} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Add a {label}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          This does not copy the record. The other division keeps its own calls.
+        </p>
+      </div>
+      <SearchSelect
+        label={label[0]!.toUpperCase() + label.slice(1)}
+        testId={`assign-${kind}`}
+        options={optionsOf(rows)}
+        value={picked ? [picked] : []}
+        onChange={(ids) => setPicked(ids.at(-1) ?? '')}
+        placeholder={`Search a ${label}`}
+      />
+      {kind !== 'stockists' && (
+        <SearchSelect
+          label="Headquarters"
+          testId="assign-hq"
+          options={optionsOf(places)}
+          value={territory ? [territory] : []}
+          onChange={(ids) => setTerritory(ids.at(-1) ?? '')}
+          placeholder="Search a headquarters"
+        />
+      )}
+      <Button type="submit" disabled={busy || !picked || (kind !== 'stockists' && !territory)}>
+        Add
+      </Button>
+    </form>
   );
 }
 
@@ -516,7 +1185,7 @@ function Rename({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Rename {book.name}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          The name changes everywhere. The code {book.code} stays, because imports use it.
+          The name changes everywhere. The short code is taken from the name.
         </p>
       </div>
       <div>
@@ -530,188 +1199,17 @@ function Rename({
   );
 }
 
-function MovePerson({
-  people,
-  books,
+function Confirm({
+  title,
+  body,
+  action,
   busy,
   onBack,
   onSave,
 }: {
-  people: Option[];
-  books: Book[];
-  busy: boolean;
-  onBack: () => void;
-  onSave: (userId: string, toDivisionId: string, managerId: string) => void;
-}) {
-  const [userId, setUser] = useState('');
-  const [to, setTo] = useState('');
-  const [manager, setManager] = useState('');
-  return (
-    <form
-      className="flex flex-col gap-6"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSave(userId, to, manager);
-      }}
-    >
-      <Back onClick={onBack} />
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Move a person</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Finish their open DCR, expense, leave, tour plan, and stock statement first. Past work
-          stays in this division. The new manager must already belong to the destination.
-        </p>
-      </div>
-      <SearchSelect
-        label="Person"
-        testId="move-person"
-        options={optionsOf(people)}
-        value={userId ? [userId] : []}
-        onChange={(ids) => setUser(ids.at(-1) ?? '')}
-        placeholder="Search a person"
-      />
-      <SearchSelect
-        label="Destination"
-        testId="move-destination"
-        options={books.map((item) => ({ id: item.id, label: item.name }))}
-        value={to ? [to] : []}
-        onChange={(ids) => setTo(ids.at(-1) ?? '')}
-        placeholder="Search a division"
-      />
-      <SearchSelect
-        label="New manager"
-        testId="move-manager"
-        options={optionsOf(people)}
-        value={manager ? [manager] : []}
-        onChange={(ids) => setManager(ids.at(-1) ?? '')}
-        placeholder="Search a manager"
-      />
-      <Button type="submit" disabled={busy || !userId || !to || !manager}>
-        Move
-      </Button>
-    </form>
-  );
-}
-
-function MoveProduct({
-  products,
-  books,
-  busy,
-  onBack,
-  onSave,
-}: {
-  products: Option[];
-  books: Book[];
-  busy: boolean;
-  onBack: () => void;
-  onSave: (productId: string, toDivisionId: string) => void;
-}) {
-  const [productId, setProduct] = useState('');
-  const [to, setTo] = useState('');
-  return (
-    <form
-      className="flex flex-col gap-6"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSave(productId, to);
-      }}
-    >
-      <Back onClick={onBack} />
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Move a product</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Future sales use the destination. Sales already filed stay in this division. The therapy
-          category stays on the product.
-        </p>
-      </div>
-      <SearchSelect
-        label="Product"
-        testId="move-product"
-        options={optionsOf(products)}
-        value={productId ? [productId] : []}
-        onChange={(ids) => setProduct(ids.at(-1) ?? '')}
-        placeholder="Search a product"
-      />
-      <SearchSelect
-        label="Destination"
-        testId="product-destination"
-        options={books.map((item) => ({ id: item.id, label: item.name }))}
-        value={to ? [to] : []}
-        onChange={(ids) => setTo(ids.at(-1) ?? '')}
-        placeholder="Search a division"
-      />
-      <Button type="submit" disabled={busy || !productId || !to}>
-        Move
-      </Button>
-    </form>
-  );
-}
-
-function Assign({
-  kind,
-  people,
-  places,
-  busy,
-  onBack,
-  onSave,
-}: {
-  kind: 'doctors' | 'chemists' | 'stockists';
-  people: Option[];
-  places: Option[];
-  busy: boolean;
-  onBack: () => void;
-  onSave: (id: string, territoryId: string) => void;
-}) {
-  const [picked, setPicked] = useState('');
-  const [territory, setTerritory] = useState('');
-  const label = kind === 'doctors' ? 'Doctor' : kind === 'chemists' ? 'Chemist' : 'Stockist';
-  return (
-    <form
-      className="flex flex-col gap-6"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSave(picked, territory);
-      }}
-    >
-      <Back onClick={onBack} />
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Add a {label.toLowerCase()}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          This does not copy the record. The other division keeps its own calls.
-        </p>
-      </div>
-      <SearchSelect
-        label={label}
-        testId={`assign-${kind}`}
-        options={optionsOf(people)}
-        value={picked ? [picked] : []}
-        onChange={(ids) => setPicked(ids.at(-1) ?? '')}
-        placeholder={`Search a ${label.toLowerCase()}`}
-      />
-      {kind !== 'stockists' && (
-        <SearchSelect
-          label="Headquarters"
-          testId="assign-hq"
-          options={optionsOf(places)}
-          value={territory ? [territory] : []}
-          onChange={(ids) => setTerritory(ids.at(-1) ?? '')}
-          placeholder="Search a headquarters"
-        />
-      )}
-      <Button type="submit" disabled={busy || !picked || (kind !== 'stockists' && !territory)}>
-        Add
-      </Button>
-    </form>
-  );
-}
-
-function Close({
-  book,
-  busy,
-  onBack,
-  onSave,
-}: {
-  book: Book;
+  title: string;
+  body: string;
+  action: string;
   busy: boolean;
   onBack: () => void;
   onSave: () => void;
@@ -720,30 +1218,23 @@ function Close({
     <div className="flex flex-col gap-6">
       <Back onClick={onBack} />
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Close {book.name}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          New work stops. Calls, sales, and statements already filed stay. You can reopen it from
-          the division list.
-        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{body}</p>
       </div>
       <Button type="button" disabled={busy} onClick={onSave}>
-        Close division
+        {action}
       </Button>
     </div>
   );
 }
 
 function WizardName({
-  code,
   title,
-  onCode,
   onTitle,
   onBack,
   onNext,
 }: {
-  code: string;
   title: string;
-  onCode: (v: string) => void;
   onTitle: (v: string) => void;
   onBack: () => void;
   onNext: () => void;
@@ -760,13 +1251,9 @@ function WizardName({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Name the division</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          This starts empty. Nothing is copied from the division you already have. The code never
-          changes after this step.
+          This starts empty. Nothing is copied from the division you already have. A short code is
+          assigned from the name.
         </p>
-      </div>
-      <div>
-        <Label htmlFor="code">Code</Label>
-        <Input id="code" value={code} onChange={(e) => onCode(e.target.value)} required />
       </div>
       <div>
         <Label htmlFor="title">Name</Label>
@@ -778,12 +1265,12 @@ function WizardName({
 }
 
 function WizardPeople({
-  people,
+  directors,
+  field,
   leaders,
   movers,
   personId,
   managerId,
-  nameOf,
   onLeaders,
   onMovers,
   onPerson,
@@ -791,12 +1278,12 @@ function WizardPeople({
   onBack,
   onNext,
 }: {
-  people: Option[];
+  directors: Named[];
+  field: FieldPerson[];
   leaders: string[];
   movers: Mover[];
   personId: string;
   managerId: string;
-  nameOf: (id: string) => string;
   onLeaders: (ids: string[]) => void;
   onMovers: (rows: Mover[]) => void;
   onPerson: (id: string) => void;
@@ -804,21 +1291,23 @@ function WizardPeople({
   onBack: () => void;
   onNext: () => void;
 }) {
-  const managers = [...leaders, ...movers.map((row) => row.userId)];
+  const nameOf = (id: string) =>
+    directors.find((row) => row.id === id)?.name ?? field.find((row) => row.id === id)?.name ?? id;
+  const chosen = field.find((row) => row.id === personId);
   return (
     <div className="flex flex-col gap-6">
       <Back onClick={onBack} />
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Who leads it</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Add the director first. Field people move after that, and their past work stays where it
-          was filed.
+          Add the director first. A person already in a division is moved. A person who has never
+          been in one is placed. Their manager is the director you add here.
         </p>
       </div>
       <SearchSelect
         label="Director"
         testId="wizard-leader"
-        options={optionsOf(people)}
+        options={optionsOf(directors)}
         value={[]}
         onChange={(ids) => {
           const id = ids.at(-1);
@@ -845,7 +1334,14 @@ function WizardPeople({
           <SearchSelect
             label="Person"
             testId="wizard-person"
-            options={optionsOf(people)}
+            options={field
+              .filter((person) => !movers.some((row) => row.userId === person.id))
+              .map((person) => ({
+                id: person.id,
+                label: person.divisionName
+                  ? `${person.name} · in ${person.divisionName}`
+                  : `${person.name} · not in a division`,
+              }))}
             value={personId ? [personId] : []}
             onChange={(ids) => onPerson(ids.at(-1) ?? '')}
             placeholder="Search a person"
@@ -853,7 +1349,7 @@ function WizardPeople({
           <SearchSelect
             label="Manager"
             testId="wizard-manager"
-            options={managers.map((id) => ({ id, label: nameOf(id) }))}
+            options={leaders.map((id) => ({ id, label: nameOf(id) }))}
             value={managerId ? [managerId] : []}
             onChange={(ids) => onManager(ids.at(-1) ?? '')}
             placeholder="Search their manager"
@@ -864,18 +1360,19 @@ function WizardPeople({
             disabled={!personId || !managerId}
             onClick={() => {
               if (!movers.some((row) => row.userId === personId)) {
-                onMovers([...movers, { userId: personId, managerId }]);
+                onMovers([...movers, { userId: personId, managerId, place: !chosen?.divisionId }]);
               }
               onPerson('');
               onManager('');
             }}
           >
-            Add this person
+            {chosen?.divisionId ? 'Move this person' : 'Place this person'}
           </Button>
           <ul className="flex flex-col gap-1 text-sm">
             {movers.map((row) => (
               <li key={row.userId}>
-                {nameOf(row.userId)} reports to {nameOf(row.managerId)}
+                {nameOf(row.userId)} {row.place ? 'is placed and' : 'moves and'} reports to{' '}
+                {nameOf(row.managerId)}
               </li>
             ))}
           </ul>
@@ -892,14 +1389,12 @@ function WizardProducts({
   products,
   picked,
   onPicked,
-  nameOf,
   onBack,
   onNext,
 }: {
-  products: Option[];
+  products: (ProductRow & { divisionId: string })[];
   picked: string[];
   onPicked: (ids: string[]) => void;
-  nameOf: (id: string) => string;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -909,22 +1404,19 @@ function WizardProducts({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Which products move</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Products you leave out stay in the current division. Sales already filed stay where they
-          were filed. You can also skip this and add products later.
+          Products you leave out stay where they are. Sales already filed stay where they were
+          filed. You can skip this.
         </p>
       </div>
       <SearchSelect
         label="Product"
         testId="wizard-products"
         multiple
-        options={optionsOf(products)}
+        options={products.map((row) => ({ id: row.id, label: `${row.code} · ${row.name}` }))}
         value={picked}
         onChange={onPicked}
         placeholder="Search products"
       />
-      <p className="text-sm text-muted-foreground">
-        {picked.length === 0 ? 'None selected.' : picked.map(nameOf).join(', ')}
-      </p>
       <Button type="button" onClick={onNext}>
         Continue
       </Button>
@@ -948,10 +1440,10 @@ function WizardCustomers({
   onBack,
   onNext,
 }: {
-  doctors: Option[];
-  chemists: Option[];
-  stockists: Option[];
-  places: Option[];
+  doctors: Named[];
+  chemists: Named[];
+  stockists: Named[];
+  places: Named[];
   doctorIds: string[];
   chemistIds: string[];
   stockistIds: string[];
@@ -971,7 +1463,8 @@ function WizardCustomers({
         <h1 className="text-2xl font-semibold tracking-tight">Who they will call on</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Assigning a doctor, chemist, or stockist does not copy them. The other division keeps its
-          own calls. You can skip this.
+          own calls. A stockist stays one firm and files a statement for this division. You can skip
+          this.
         </p>
       </div>
       <SearchSelect
@@ -1020,9 +1513,9 @@ function WizardCustomers({
 
 function Review({
   title,
-  code,
   leaders,
-  movers,
+  placed,
+  moving,
   products,
   doctors,
   chemists,
@@ -1032,9 +1525,9 @@ function Review({
   onCreate,
 }: {
   title: string;
-  code: string;
   leaders: string[];
-  movers: string[];
+  placed: string[];
+  moving: string[];
   products: string[];
   doctors: string[];
   chemists: string[];
@@ -1051,12 +1544,14 @@ function Review({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Review {title}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Code {code}. Creating this saves the division and the moves below.
+          A short code is assigned from the name. Creating this saves the division and the moves
+          below. A person with open work cannot move until that work is finished.
         </p>
       </div>
       <ul className="flex flex-col gap-2 text-sm">
         <li>{line('Directors', leaders)}</li>
-        <li>{line('People moving', movers)}</li>
+        <li>{line('People placed', placed)}</li>
+        <li>{line('People moving', moving)}</li>
         <li>{line('Products', products)}</li>
         <li>{line('Doctors', doctors)}</li>
         <li>{line('Chemists', chemists)}</li>

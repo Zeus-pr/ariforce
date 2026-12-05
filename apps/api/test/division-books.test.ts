@@ -158,10 +158,29 @@ if (!OWNER || !APP) {
 
   it('adopts, creates, transfers, moves, assigns, and closes through the service', async () => {
     const adopted = (await svc.adopt(admin, 'ARIGHNA', 'Arighna')) as { id: string };
-    const created = (await svc.create(admin, 'CNS', 'CNS')) as { id: string };
+    const created = (await svc.create(admin, 'CNS')) as { id: string };
     const list = await svc.list(admin);
-    expect(list.items.map((b) => b.code).sort()).toEqual(['ARIGHNA', 'CNS']);
-    expect(await code(() => svc.create(director, 'NO', 'No'))).toMatchObject({ code: 'NOT_ADMIN' });
+    expect(list.items.map((b) => b.code).sort()).toEqual(['ARIG', 'CNS']);
+    const structure = await svc.book(admin, adopted.id);
+    expect(structure.productRows.map((row) => row.name)).toEqual(['Tablet']);
+    expect(structure.people.map((row) => row.name).sort()).toEqual([
+      'area_business_manager',
+      'business_manager',
+      'director',
+      'regional_business_manager',
+    ]);
+    expect(structure.unused).toBe(false);
+    const empty = await svc.book(admin, created.id);
+    expect(empty.people).toEqual([]);
+    expect(empty.productRows).toEqual([]);
+    expect(empty.unused).toBe(true);
+    const roster = await svc.roster(admin);
+    expect(roster.directors.map((row) => row.name)).toEqual(['director']);
+    expect(roster.field.some((row) => row.name === 'business_manager')).toBe(true);
+    await svc.rename(admin, created.id, 'Neuropsychiatric');
+    const named = await owner.query(`select code, name from divisions where id = $1`, [created.id]);
+    expect(named.rows[0]).toEqual({ code: 'NEUR', name: 'Neuropsychiatric' });
+    expect(await code(() => svc.create(director, 'No'))).toMatchObject({ code: 'NOT_ADMIN' });
 
     await owner.query(
       `insert into dcrs (id, company_id, user_id, date, work_type_id, status)
@@ -232,7 +251,7 @@ if (!OWNER || !APP) {
       [C, NEWER],
     );
     const home = await owner.query(
-      `select id from divisions where company_id = $1 and code = 'ARIGHNA'`,
+      `select id from divisions where company_id = $1 and name = 'Arighna' and deleted_at is null`,
       [C],
     );
     const divisionId = home.rows[0].id as string;

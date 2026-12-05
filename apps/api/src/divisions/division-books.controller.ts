@@ -28,6 +28,18 @@ export class DivisionBooksController {
     return this.svc.list(p);
   }
 
+  @Get('roster')
+  @RequirePermissions('users:write')
+  roster(@CurrentPrincipal() p: Principal) {
+    return this.svc.roster(p);
+  }
+
+  @Get(':id')
+  @RequirePermissions('users:write')
+  book(@CurrentPrincipal() p: Principal, @Param('id', new ZodPipe(Id)) id: string) {
+    return this.svc.book(p, id);
+  }
+
   @Post('adopt')
   @HttpCode(200)
   @RequirePermissions('users:write')
@@ -38,8 +50,11 @@ export class DivisionBooksController {
   @Post()
   @HttpCode(200)
   @RequirePermissions('users:write')
-  create(@CurrentPrincipal() p: Principal, @Body(new ZodPipe(Named)) b: z.infer<typeof Named>) {
-    return this.svc.create(p, b.code, b.name);
+  create(
+    @CurrentPrincipal() p: Principal,
+    @Body(new ZodPipe(NameOnly)) b: z.infer<typeof NameOnly>,
+  ) {
+    return this.svc.create(p, b.name);
   }
 
   @Post(':id/rename')

@@ -91,6 +91,232 @@ export class DivisionBooksService {
     });
   }
 
+  roster(p: Principal) {
+    return this.tenant.run(p, async (tx) => {
+      const directors = await tx.execute<{ id: string; name: string }>(sql`
+        select u.id, u.name
+        from users u
+        join user_roles ur on ur.user_id = u.id
+        join roles r on r.id = ur.role_id and r.deleted_at is null and r.key = 'director'
+        where u.deleted_at is null and u.status = 'active'
+        order by u.name`);
+      const field = await tx.execute<{
+        id: string;
+        name: string;
+        role: string;
+        divisionId: string | null;
+        divisionName: string | null;
+      }>(sql`
+        select * from (
+          select distinct on (u.id)
+            u.id, u.name, r.name as role,
+            m.division_id as "divisionId", d.name as "divisionName"
+          from users u
+          join user_roles ur on ur.user_id = u.id
+          join roles r on r.id = ur.role_id and r.deleted_at is null and r.rank between 1 and 7
+          left join user_division_members m
+            on m.user_id = u.id and m.ended_on is null and m.deleted_at is null
+          left join divisions d on d.id = m.division_id and d.deleted_at is null
+          where u.deleted_at is null and u.status = 'active'
+          order by u.id, r.rank desc
+        ) s
+        order by s.name`);
+      const managers = await tx.execute<{
+        id: string;
+        name: string;
+        role: string;
+        divisionId: string;
+      }>(sql`
+        select * from (
+          select distinct on (u.id, m.division_id)
+            u.id, u.name, r.name as role, m.division_id as "divisionId"
+          from user_division_members m
+          join users u on u.id = m.user_id and u.deleted_at is null and u.status = 'active'
+          join user_roles ur on ur.user_id = u.id
+          join roles r on r.id = ur.role_id and r.deleted_at is null
+            and r.rank between 1 and 8
+            and r.key not in ('system_admin', 'hr', 'distribution_head', 'accountant')
+          where m.ended_on is null and m.deleted_at is null
+          order by u.id, m.division_id, r.rank desc
+        ) s
+        order by s.name`);
+      const products = await tx.execute<{
+        id: string;
+        code: string;
+        name: string;
+        divisionId: string;
+        category: string | null;
+      }>(sql`
+        select p.id, p.code, p.name, p.division_id as "divisionId", c.name as category
+        from products p
+        left join product_categories c on c.id = p.category_id and c.deleted_at is null
+        where p.deleted_at is null and p.active
+        order by p.name`);
+      const doctors = await tx.execute<{ id: string; name: string }>(sql`
+        select id, name from doctors where deleted_at is null order by name`);
+      const chemists = await tx.execute<{ id: string; name: string }>(sql`
+        select id, name from chemists where deleted_at is null order by name`);
+      const stockists = await tx.execute<{ id: string; name: string }>(sql`
+        select id, name from stockists where deleted_at is null order by name`);
+      const headquarters = await tx.execute<{ id: string; name: string }>(sql`
+        select id, name from territories
+        where deleted_at is null and level = 'headquarter'
+        order by name`);
+      return {
+        directors: directors.rows,
+        field: field.rows,
+        managers: managers.rows,
+        products: products.rows,
+        doctors: doctors.rows,
+        chemists: chemists.rows,
+        stockists: stockists.rows,
+        headquarters: headquarters.rows,
+      };
+    });
+  }
+
+  book(p: Principal, id: string) {
+    return this.tenant.run(p, async (tx) => {
+      const head = await tx.execute<DivisionBook>(sql`
+        select d.id, d.code, d.name, d.active,
+          d.signup_open as "signupOpen", d.closed_at as "closedAt",
+          (select count(*)::int from user_division_members m
+            where m.division_id = d.id and m.ended_on is null and m.deleted_at is null
+              and division_rank(m.user_id) between 1 and 7) as "fieldPeople",
+          (select count(*)::int from products pr
+            where pr.division_id = d.id and pr.deleted_at is null and pr.active) as products
+        from divisions d
+        where d.id = ${id} and d.deleted_at is null`);
+      const division = head.rows[0];
+      if (!division) {
+        throw new HttpException(
+          { code: 'DIVISION_NOT_FOUND', message: TEXT.DIVISION_NOT_FOUND },
+          404,
+        );
+      }
+      const people = await tx.execute<{
+        id: string;
+        name: string;
+        role: string;
+        rank: number;
+        manager: string | null;
+        headquarters: string | null;
+      }>(sql`
+        select * from (
+          select distinct on (u.id)
+            u.id, u.name, r.name as role, r.rank, mgr.name as manager,
+            (
+              select string_agg(t.name, ', ' order by t.name)
+              from user_territories ut
+              join territories t on t.id = ut.territory_id and t.deleted_at is null
+              where ut.user_id = u.id
+            ) as headquarters
+          from user_division_members m
+          join users u on u.id = m.user_id and u.deleted_at is null and u.status = 'active'
+          join user_roles ur on ur.user_id = u.id
+          join roles r on r.id = ur.role_id and r.deleted_at is null
+            and r.key not in ('system_admin', 'hr', 'distribution_head', 'accountant')
+          left join users mgr on mgr.id = u.manager_id and mgr.deleted_at is null
+          where m.division_id = ${id} and m.ended_on is null and m.deleted_at is null
+          order by u.id, r.rank desc
+        ) s
+        order by s.rank desc, s.name`);
+      const products = await tx.execute<{
+        id: string;
+        code: string;
+        name: string;
+        category: string | null;
+      }>(sql`
+        select p.id, p.code, p.name, c.name as category
+        from products p
+        left join product_categories c on c.id = p.category_id and c.deleted_at is null
+        where p.division_id = ${id} and p.deleted_at is null and p.active
+        order by p.name`);
+      const doctors = await tx.execute<{ id: string; name: string; headquarters: string | null }>(
+        sql`
+        select d.id, d.name, t.name as headquarters
+        from doctor_division_coverage x
+        join doctors d on d.id = x.doctor_id and d.deleted_at is null
+        left join territories t on t.id = x.territory_id
+        where x.division_id = ${id} and x.ended_on is null and x.deleted_at is null
+        order by d.name`,
+      );
+      const chemists = await tx.execute<{ id: string; name: string; headquarters: string | null }>(
+        sql`
+        select d.id, d.name, t.name as headquarters
+        from chemist_division_coverage x
+        join chemists d on d.id = x.chemist_id and d.deleted_at is null
+        left join territories t on t.id = x.territory_id
+        where x.division_id = ${id} and x.ended_on is null and x.deleted_at is null
+        order by d.name`,
+      );
+      const stockists = await tx.execute<{ id: string; name: string }>(sql`
+        select s.id, s.name
+        from stockist_divisions x
+        join stockists s on s.id = x.stockist_id and s.deleted_at is null
+        where x.division_id = ${id} and x.ended_on is null and x.deleted_at is null
+        order by s.name`);
+      const unplaced = await tx.execute<{ id: string; name: string; role: string }>(sql`
+        select * from (
+          select distinct on (u.id) u.id, u.name, r.name as role
+          from users u
+          join user_roles ur on ur.user_id = u.id
+          join roles r on r.id = ur.role_id and r.deleted_at is null and r.rank between 1 and 7
+          where u.deleted_at is null and u.status = 'active'
+            and not exists (
+              select 1 from user_division_members m
+              where m.user_id = u.id and m.ended_on is null and m.deleted_at is null
+            )
+          order by u.id, r.rank desc
+        ) s
+        order by s.name`);
+      const directors = await tx.execute<{ id: string; name: string; member: boolean }>(sql`
+        select u.id, u.name,
+          exists (
+            select 1 from user_division_members m
+            where m.user_id = u.id and m.division_id = ${id}
+              and m.ended_on is null and m.deleted_at is null
+          ) as member
+        from users u
+        join user_roles ur on ur.user_id = u.id
+        join roles r on r.id = ur.role_id and r.deleted_at is null and r.key = 'director'
+        where u.deleted_at is null and u.status = 'active'
+        order by u.name`);
+      const used = await tx.execute<{ unused: boolean }>(sql`
+        select not (
+          exists (select 1 from products p where p.division_id = ${id})
+          or exists (select 1 from doctor_division_coverage x where x.division_id = ${id})
+          or exists (select 1 from chemist_division_coverage x where x.division_id = ${id})
+          or exists (select 1 from stockist_divisions x where x.division_id = ${id})
+          or exists (select 1 from stock_statements ss where ss.division_id = ${id})
+          or exists (
+            select 1 from user_division_members m
+            where m.division_id = ${id} and m.deleted_at is null
+              and division_rank(m.user_id) between 1 and 7
+          )
+          or exists (
+            select 1 from division_events e
+            where (e.from_division_id = ${id} or e.to_division_id = ${id})
+              and e.kind in (
+                'person_transfer', 'product_move', 'doctor_cover', 'doctor_uncover',
+                'chemist_cover', 'chemist_uncover', 'stockist_link', 'stockist_unlink'
+              )
+          )
+        ) as unused`);
+      return {
+        ...division,
+        people: people.rows,
+        productRows: products.rows,
+        doctors: doctors.rows,
+        chemists: chemists.rows,
+        stockists: stockists.rows,
+        unplaced: unplaced.rows,
+        directors: directors.rows,
+        unused: used.rows[0]?.unused ?? false,
+      };
+    });
+  }
+
   private async call<T extends Record<string, unknown>>(
     p: Principal,
     query: ReturnType<typeof sql>,
@@ -114,10 +340,10 @@ export class DivisionBooksService {
     );
   }
 
-  create(p: Principal, code: string, name: string) {
+  create(p: Principal, name: string) {
     return this.call<{ id: string }>(
       p,
-      sql`select division_create(${p.userId}, ${code}, ${name}) as id`,
+      sql`select division_create(${p.userId}, ${null}, ${name}) as id`,
       (row) => ({ id: row.id }),
     );
   }
