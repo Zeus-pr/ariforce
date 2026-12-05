@@ -432,4 +432,52 @@ function describeRun() {
       ),
     ).toBe('FIELD_MEMBERSHIP');
   });
+
+  it('folds therapy divisions into one field force', async () => {
+    const company = '01950000-0000-7000-8000-000000000301';
+    const hq = '01950000-0000-7000-8000-000000000310';
+    const ad = '01950000-0000-7000-8000-0000000003e1';
+    const ns = '01950000-0000-7000-8000-0000000003e2';
+    const tablet = '01950000-0000-7000-8000-0000000003b1';
+    await pool.query(`insert into companies (id, name, slug) values ($1, 'Fold Co', 'fold-co')`, [
+      company,
+    ]);
+    await pool.query(
+      `insert into territories (id, company_id, level, code, name, path) values ($1,$2,'headquarter','HQ','HQ',$3)`,
+      [hq, company, hq],
+    );
+    await pool.query(
+      `insert into divisions (id, company_id, code, name) values
+        ($1,$2,'ANTI_DEPRESSANTS','Anti-Depressants'),
+        ($3,$2,'NSAIDS','NSAIDs')`,
+      [ad, company, ns],
+    );
+    await pool.query(
+      `insert into products (id, company_id, division_id, code, name) values ($1,$2,$3,'TAB','Tablet')`,
+      [tablet, company, ad],
+    );
+    const keeper = await pool.query(`select division_fold_into_one($1, 'FOLD', 'Fold') as id`, [
+      company,
+    ]);
+    const live = await pool.query(
+      `select code, name from divisions where company_id = $1 and deleted_at is null`,
+      [company],
+    );
+    expect(live.rows).toEqual([{ code: 'FOLD', name: 'Fold' }]);
+    const cats = await pool.query(
+      `select code from product_categories where company_id = $1 and deleted_at is null order by code`,
+      [company],
+    );
+    expect(cats.rows.map((row) => row.code)).toEqual(['ANTI_DEPRESSANTS', 'NSAIDS']);
+    const product = await pool.query(
+      `select division_id, category_id is not null as categorised from products where id = $1`,
+      [tablet],
+    );
+    expect(product.rows[0].division_id).toBe(keeper.rows[0].id);
+    expect(product.rows[0].categorised).toBe(true);
+    const again = await pool.query(`select division_fold_into_one($1, 'FOLD', 'Fold') as id`, [
+      company,
+    ]);
+    expect(again.rows[0].id).toBe(keeper.rows[0].id);
+  });
 }
