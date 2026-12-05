@@ -24,6 +24,7 @@ import { ProductPricesModule } from './product-prices/product-prices.module';
 import { PayslipModule } from './payslip/payslip.module';
 import { BotModule } from './bot/bot.module';
 import { ReportsModule } from './reports/reports.module';
+import { DivisionBooksModule } from './divisions/division-books.module';
 import { MeController } from './me/me.controller';
 import { OpenApiController } from './openapi/openapi.controller';
 
@@ -52,6 +53,7 @@ import { OpenApiController } from './openapi/openapi.controller';
     AuditLogModule,
     BotModule,
     ReportsModule,
+    DivisionBooksModule,
   ],
   controllers: [HealthController, OpenApiController, MeController],
   providers: [WorkTypesCheck],

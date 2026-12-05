@@ -24,9 +24,26 @@ export const divisions = pgTable(
     code: text('code').notNull(),
     name: text('name').notNull(),
     active: boolean('active').notNull().default(true),
+    /** Public sign-up lists only a division with this set. New divisions stay closed. */
+    signupOpen: boolean('signup_open').notNull().default(false),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
     ...syncCols(),
   },
   (t) => [uniqueIndex('divisions_company_code_uq').on(t.companyId, t.code)],
+);
+
+/** Therapy class (Anti-Depressants, NSAIDs). Not a field force. */
+export const productCategories = pgTable(
+  'product_categories',
+  {
+    id: pk(),
+    companyId: companyId().references(() => companies.id),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    active: boolean('active').notNull().default(true),
+    ...syncCols(),
+  },
+  (t) => [uniqueIndex('product_categories_company_code_uq').on(t.companyId, t.code)],
 );
 
 export const productForm = pgEnum('product_form', [
@@ -47,6 +64,7 @@ export const products = pgTable(
     divisionId: uuid('division_id')
       .notNull()
       .references(() => divisions.id),
+    categoryId: uuid('category_id').references(() => productCategories.id),
     code: text('code').notNull(),
     name: text('name').notNull(),
     brand: text('brand'),

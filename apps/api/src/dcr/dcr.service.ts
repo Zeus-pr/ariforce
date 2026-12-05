@@ -533,6 +533,7 @@ export class DcrService {
             inArray(t.id, ids),
             isNull(t.deletedAt),
             scope,
+            sql`division_outlet_ok(${p.userId}, ${kind}, ${t.id})`,
             // Rejected field-added doctors cannot be reported (#26); pending ones can.
             kind === 'doctor' ? ne(doctors.approvalStatus, 'rejected') : undefined,
           ),
@@ -556,7 +557,13 @@ export class DcrService {
       const found = await tx
         .select({ id: products.id, active: products.active, pts: products.pts })
         .from(products)
-        .where(and(inArray(products.id, prodIds), isNull(products.deletedAt)));
+        .where(
+          and(
+            inArray(products.id, prodIds),
+            isNull(products.deletedAt),
+            sql`division_product_ok(${p.userId}, ${products.id})`,
+          ),
+        );
       const miss = prodIds.filter((i) => !found.some((f) => f.id === i));
       if (miss.length) bad.productIds = miss;
       for (const f of found) pts.set(f.id, f.pts);

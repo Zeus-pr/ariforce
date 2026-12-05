@@ -14,7 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { companyId, pk, syncCols } from './_common';
-import { products } from './products';
+import { divisions, products } from './products';
 import { stockists } from './masters';
 import { companies, users } from './tenancy';
 
@@ -27,6 +27,8 @@ export const stockStatements = pgTable(
     stockistId: uuid('stockist_id')
       .notNull()
       .references(() => stockists.id),
+    /** Set once the statement belongs to a field force. Null on rows filed before that. */
+    divisionId: uuid('division_id').references(() => divisions.id),
     /** First day of the month. */
     month: date('month').notNull(),
     status: text('status', { enum: ['draft', 'pending', 'approved', 'rejected'] })
@@ -64,8 +66,13 @@ export const stockStatements = pgTable(
     ...syncCols(),
   },
   (t) => [
-    uniqueIndex('stock_statements_stockist_month_uq')
-      .on(t.companyId, t.stockistId, t.month)
+    uniqueIndex('stock_statements_stockist_division_month_uq')
+      .on(
+        t.companyId,
+        t.stockistId,
+        sql`coalesce(${t.divisionId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+        t.month,
+      )
       .where(sql`${t.deletedAt} is null`),
     index('stock_statements_status_idx').on(t.companyId, t.status, t.month),
     check('stock_statements_month_ck', sql`extract(day from ${t.month}) = 1`),
