@@ -61,11 +61,11 @@ export async function exportXlsxSheets(fileName: string, sheets: ExportSheet[]) 
     ];
   });
   const blob = await writeXlsxFile(
-    data as never,
-    {
-      sheets: sheets.map((s) => s.sheet),
-      columns: sheets.map((s) => s.columns.map((c) => ({ width: c.width ?? 16 }))),
-    } as never,
+    sheets.map((spec, i) => ({
+      data: data[i],
+      sheet: spec.sheet,
+      columns: spec.columns.map((c) => ({ width: c.width ?? 16 })),
+    })) as never,
   ).toBlob();
   save(blob, `${fileName}.xlsx`);
 }
