@@ -35,6 +35,7 @@ import { api, apiReady, toApiError } from '@/lib/api';
 import { adminMessage } from '@/lib/admin/messages';
 import { allPages } from '@/lib/paging';
 import { invalidateTerritories, useTerritories } from '@/lib/query';
+import { seatIsVacant } from '@/lib/people/seat';
 import { ROLE_LABEL, roleLevel, type Role } from '@/lib/roles';
 
 const NEXT: Partial<Record<TerritoryLevel, TerritoryLevel>> = {
@@ -115,10 +116,10 @@ function rankOf(role: string | null) {
   return role && role in ROLE_LABEL ? roleLevel(role as Role) : 0;
 }
 
-/** Everyone assigned to this place. An active person is listed before an invited one. */
+/** Everyone who still holds this place. A suspended or left person keeps the old link, but the seat is vacant. */
 function peopleOn(place: Territory, people: readonly Person[]): Person[] {
   return people
-    .filter((p) => onPlace(p, place.id))
+    .filter((p) => onPlace(p, place.id) && !seatIsVacant(p))
     .sort(
       (a, b) =>
         Number(b.status === 'active') - Number(a.status === 'active') ||
@@ -790,6 +791,7 @@ function PlaceDialog({
   const [found, setFound] = useState<Person[]>([]);
   const holders = peopleOn(node, people);
   const [busy, setBusy] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
 
   useEffect(() => {
     const d = ref.current;
@@ -875,13 +877,17 @@ function PlaceDialog({
 
   async function removePerson(person: Person) {
     setBusy(true);
-    const ids = person.territoryIds.filter((id) => id !== node.id);
+    setDialogError(null);
+    const ids = (person.territoryIds ?? []).filter((id) => id !== node.id);
     const r = await api.PATCH('/v1/employees/{id}', {
       params: { path: { id: person.id } },
       body: { version: person.version, territoryIds: ids },
     });
     setBusy(false);
-    if (r.error) return onError(r);
+    if (r.error) {
+      setDialogError(toApiError(r).message);
+      return;
+    }
     await onSaved();
   }
 
@@ -991,6 +997,11 @@ function PlaceDialog({
             <h2 className="text-base font-semibold text-[#0F2A4A]">People on {node.name}</h2>
             <p className="text-sm text-slate-500">{levelLabel(node.level)}</p>
           </div>
+          {dialogError && (
+            <p role="alert" className="text-sm text-destructive">
+              {dialogError}
+            </p>
+          )}
           <ul className="flex max-h-40 flex-col gap-1 overflow-auto">
             {holders.map((person) => (
               <li key={person.id} className="flex items-center justify-between gap-2 text-sm">
