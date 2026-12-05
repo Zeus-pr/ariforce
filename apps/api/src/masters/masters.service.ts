@@ -9,7 +9,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Id } from '@ariforce/contracts';
-import { outletLocations, territories, type Tx } from '@ariforce/db';
+import {
+  chemists,
+  doctors,
+  outletLocations,
+  products,
+  stockists,
+  territories,
+  type Tx,
+} from '@ariforce/db';
 import {
   and,
   asc,
@@ -108,6 +116,19 @@ export class MastersService {
     );
   }
 
+  /** Products and outlets follow division membership once a company has started using divisions. */
+  private bookWhere(p: Principal, def: MasterDef): SQL | undefined {
+    if (def.entity === 'product')
+      return sql`(not division_books_on(${p.companyId}) or ${products.divisionId} = any(division_scope(${p.userId})))`;
+    if (def.entity === 'doctor')
+      return sql`division_outlet_ok(${p.userId}, 'doctor', ${doctors.id})`;
+    if (def.entity === 'chemist')
+      return sql`division_outlet_ok(${p.userId}, 'chemist', ${chemists.id})`;
+    if (def.entity === 'stockist')
+      return sql`division_outlet_ok(${p.userId}, 'stockist', ${stockists.id})`;
+    return undefined;
+  }
+
   /** Base select with hierarchy scope (and the territories join it needs). */
   private select(tx: Tx, def: MasterDef, p: Principal, where: (SQL | undefined)[]) {
     const t = def.table as any;
@@ -120,10 +141,10 @@ export class MastersService {
     if (def.territoryCol) {
       return {
         q: tx.select({ r: t }).from(t).innerJoin(territories, eq(territories.id, def.territoryCol)),
-        where: and(this.tenant.scope(p, territories.path), ...where),
+        where: and(this.tenant.scope(p, territories.path), this.bookWhere(p, def), ...where),
       };
     }
-    return { q: tx.select({ r: t }).from(t), where: and(...where) };
+    return { q: tx.select({ r: t }).from(t), where: and(this.bookWhere(p, def), ...where) };
   }
 
   async list(def: MasterDef, p: Principal, q: Q) {
@@ -332,6 +353,23 @@ export class MastersService {
         possible,
         `New doctor ${String(fields.name)}`,
       );
+    if (def.entity === 'doctor' || def.entity === 'chemist' || def.entity === 'stockist')
+      await tx.execute(
+        sql`select division_attach_new(${p.userId}, ${def.entity}, ${(row as Row).id}::uuid)`,
+      );
+    if (def.entity === 'product') {
+      const allowed = await tx.execute<{ ok: boolean }>(
+        sql`select division_product_ok(${p.userId}, ${(row as Row).id}::uuid) as ok`,
+      );
+      if (!allowed.rows[0]?.ok)
+        throw new HttpException(
+          {
+            code: 'OTHER_DIVISION',
+            message: 'That product belongs to a division you are not in.',
+          },
+          422,
+        );
+    }
     await this.trackPrices(tx, def, p, row as Row);
     const dto = this.dto(def, row as Row);
     await this.audit.record(tx, p, `${def.entity}.${action}`, {

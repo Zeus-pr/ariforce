@@ -279,6 +279,21 @@ export class UsersController {
       const where = [
         sql`${users.deletedAt} is null`,
         wide ? undefined : inArray(users.id, p.teamUserIds ?? []),
+        p.roles.includes('system_admin')
+          ? undefined
+          : sql`(
+              not division_books_on(${p.companyId})
+              or ${users.id} = ${p.userId}
+              or exists (
+                select 1 from user_division_members mine
+                join user_division_members theirs
+                  on theirs.division_id = mine.division_id
+                 and theirs.ended_on is null and theirs.deleted_at is null
+                 and theirs.user_id = ${users.id}
+                where mine.user_id = ${p.userId}
+                  and mine.ended_on is null and mine.deleted_at is null
+              )
+            )`,
         q.status ? eq(users.status, q.status) : undefined,
         q.hasLogin === 'true'
           ? sql`${users.authUserId} is not null`

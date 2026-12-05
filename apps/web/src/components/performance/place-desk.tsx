@@ -6,7 +6,12 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@ariforce/ui/components/button';
 import { Combobox } from '@ariforce/ui/components/combobox';
 import { Input } from '@ariforce/ui/components/input';
-import { exportXlsx, type ExportCell, type ExportCol } from '@/components/export/export';
+import {
+  exportXlsx,
+  exportXlsxSheets,
+  type ExportCell,
+  type ExportCol,
+} from '@/components/export/export';
 import { api, apiReady, toApiError } from '@/lib/api';
 import { addMonths, monthLabel } from '@/lib/period';
 import { getTerritories } from '@/lib/query';
@@ -49,6 +54,28 @@ function fig(rows: Row[]): Fig {
     target: rows.reduce((s, r) => s + (targetOf(r, 'primary_sales_value') ?? 0), 0),
     secondaryTarget: rows.reduce((s, r) => s + (targetOf(r, 'secondary_sales_value') ?? 0), 0),
   };
+}
+
+function hqTotals(byMonth: Map<string, Row[]>) {
+  const map = new Map<string, Fig & { name: string }>();
+  for (const rows of byMonth.values()) {
+    for (const row of rows) {
+      if (!row.territoryId) continue;
+      const cur = map.get(row.territoryId) ?? {
+        name: row.label,
+        primary: 0,
+        secondary: 0,
+        target: 0,
+        secondaryTarget: 0,
+      };
+      cur.primary += money(row, 'primary_sales_value');
+      cur.secondary += money(row, 'secondary_sales_value');
+      cur.target += targetOf(row, 'primary_sales_value') ?? 0;
+      cur.secondaryTarget += targetOf(row, 'secondary_sales_value') ?? 0;
+      map.set(row.territoryId, cur);
+    }
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 type Span = 'month' | 'quarter' | 'fy' | 'custom';
@@ -417,6 +444,8 @@ export function PlaceDesk({
   const [priorPeople, setPriorPeople] = useState<SalesPerson[]>([]);
   const [productError, setProductError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
   const jumped = useRef(false);
 
   useEffect(() => {
@@ -711,6 +740,163 @@ export function PlaceDesk({
     turn(direction, () => setFocusId(id));
   }
 
+  async function downloadMaster() {
+    if (!month || !period || !places?.length) return;
+    setSheetBusy(true);
+    setSheetError(null);
+    try {
+      const ids = new Set(places.map((place) => place.id));
+      const root = places.find((place) => !place.parentId || !ids.has(place.parentId));
+      if (!root) throw new Error('There is no company place to export.');
+      const months = monthsOf(period.from, period.to);
+      const priorMonths = months.map((item) => addMonths(item, -12));
+      const [current, prior, sales] = await Promise.all([
+        salesByMonth(months, root.id),
+        salesByMonth(priorMonths, root.id),
+        api.GET('/v1/stock-statements/sales', {
+          params: { query: { from: period.from, to: period.to } },
+        }),
+      ]);
+      if (sales.error) throw new Error(toApiError(sales).message);
+      const hqNow = hqTotals(current);
+      const hqThen = new Map(hqTotals(prior).map((row) => [row.name, row]));
+      const ach = (actual: number, target: number) =>
+        target ? Math.round((actual / target) * 1000) / 10 : null;
+      const moneyCols: ExportCol[] = [
+        { header: 'Primary', width: 16, align: 'right' },
+        { header: 'Primary target', width: 16, align: 'right' },
+        { header: 'Primary %', width: 12, align: 'right' },
+        { header: 'Secondary', width: 16, align: 'right' },
+        { header: 'Secondary target', width: 18, align: 'right' },
+        { header: 'Secondary %', width: 14, align: 'right' },
+      ];
+      const note = `${periodTitle(span, month)} · every headquarters you can see · ${root.name}`;
+      const products = sales.data?.products ?? [];
+      const brands = new Map<
+        string,
+        {
+          name: string;
+          primary: number;
+          secondary: number;
+          primaryTarget: number;
+          secondaryTarget: number;
+        }
+      >();
+      for (const product of products) {
+        const key = product.brand.toLowerCase();
+        const cur = brands.get(key) ?? {
+          name: product.brand,
+          primary: 0,
+          secondary: 0,
+          primaryTarget: 0,
+          secondaryTarget: 0,
+        };
+        cur.primary += product.primaryValue;
+        cur.secondary += product.secondaryValue;
+        brands.set(key, cur);
+      }
+      for (const target of sales.data?.brandTargets ?? []) {
+        const key = target.name.toLowerCase();
+        const cur = brands.get(key) ?? {
+          name: target.name,
+          primary: 0,
+          secondary: 0,
+          primaryTarget: 0,
+          secondaryTarget: 0,
+        };
+        cur.primaryTarget += target.primary;
+        cur.secondaryTarget += target.secondary;
+        brands.set(key, cur);
+      }
+      await exportXlsxSheets(`ariforce-sales-master-${period.from}`, [
+        {
+          sheet: 'Headquarters',
+          title: 'Sales by headquarters',
+          meta: [note, 'Achievement is actual divided by the target set for that headquarters.'],
+          columns: [
+            { header: 'Headquarters', width: 28 },
+            ...moneyCols,
+            { header: 'Primary last year', width: 18, align: 'right' },
+            { header: 'Secondary last year', width: 20, align: 'right' },
+          ],
+          rows: hqNow.map((row) => {
+            const then = hqThen.get(row.name);
+            return [
+              row.name,
+              row.primary,
+              row.target,
+              ach(row.primary, row.target),
+              row.secondary,
+              row.secondaryTarget,
+              ach(row.secondary, row.secondaryTarget),
+              then?.primary ?? 0,
+              then?.secondary ?? 0,
+            ];
+          }),
+        },
+        {
+          sheet: 'Products',
+          title: 'Sales by product',
+          meta: [note],
+          columns: [
+            { header: 'Product', width: 32 },
+            { header: 'Brand', width: 24 },
+            { header: 'Primary', width: 16, align: 'right' },
+            { header: 'Secondary', width: 16, align: 'right' },
+          ],
+          rows: products.map((product) => [
+            product.name,
+            product.brand,
+            product.primaryValue,
+            product.secondaryValue,
+          ]),
+        },
+        {
+          sheet: 'Brands',
+          title: 'Sales by brand',
+          meta: [note],
+          columns: [
+            { header: 'Brand', width: 28 },
+            { header: 'Primary', width: 16, align: 'right' },
+            { header: 'Secondary', width: 16, align: 'right' },
+            { header: 'Primary target', width: 16, align: 'right' },
+            { header: 'Secondary target', width: 18, align: 'right' },
+          ],
+          rows: [...brands.values()]
+            .sort((a, b) => b.primary + b.secondary - (a.primary + a.secondary))
+            .map((brand) => [
+              brand.name,
+              brand.primary,
+              brand.secondary,
+              brand.primaryTarget,
+              brand.secondaryTarget,
+            ]),
+        },
+        {
+          sheet: 'People',
+          title: 'Sales by person',
+          meta: [note, 'A vacant headquarters is listed as Vacant.'],
+          columns: [
+            { header: 'Person', width: 28 },
+            { header: 'Headquarters', width: 36 },
+            { header: 'Primary', width: 16, align: 'right' },
+            { header: 'Secondary', width: 16, align: 'right' },
+          ],
+          rows: (sales.data?.people ?? []).map((person) => [
+            person.name,
+            person.headquarters.join(', '),
+            person.products.reduce((sum, product) => sum + product.primaryValue, 0),
+            person.products.reduce((sum, product) => sum + product.secondaryValue, 0),
+          ]),
+        },
+      ]);
+    } catch (e) {
+      setSheetError(e instanceof Error ? e.message : 'The workbook did not download.');
+    } finally {
+      setSheetBusy(false);
+    }
+  }
+
   if (!month || !places) return <SalesSkeleton />;
 
   const placeChoices = places
@@ -881,6 +1067,14 @@ export function PlaceDesk({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {headerExtra}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={sheetBusy || !period}
+            onClick={() => void downloadMaster()}
+          >
+            {sheetBusy ? 'Preparing the workbook…' : 'Master sales Excel'}
+          </Button>
           <MonthSwitch month={month} />
         </div>
       </div>
@@ -928,6 +1122,11 @@ export function PlaceDesk({
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
+        </p>
+      )}
+      {sheetError && (
+        <p role="alert" className="text-sm text-destructive">
+          {sheetError}
         </p>
       )}
       {busy ? (

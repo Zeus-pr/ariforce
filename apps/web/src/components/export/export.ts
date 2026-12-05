@@ -26,6 +26,50 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export type ExportSheet = Omit<ExportSpec, 'fileName'> & { sheet: string };
+
+/** Several sheets in one workbook. Sheet names are what Excel shows on the tabs. */
+export async function exportXlsxSheets(fileName: string, sheets: ExportSheet[]) {
+  const { default: writeXlsxFile } = await import('write-excel-file/universal');
+  const data = sheets.map((spec) => {
+    const width = spec.columns.length;
+    const pad = (cells: object[]) => [
+      ...cells,
+      ...Array(Math.max(0, width - cells.length)).fill(null),
+    ];
+    return [
+      pad([{ value: spec.title, fontWeight: 'bold', fontSize: 14 }]),
+      ...spec.meta.map((m) => pad([{ value: m, color: '#666666' }])),
+      pad([]),
+      spec.columns.map((c) => ({
+        value: c.header,
+        fontWeight: 'bold',
+        align: c.align ?? 'left',
+        bottomBorderStyle: 'thin',
+      })),
+      ...spec.rows.map((r) =>
+        r.map((v, i) =>
+          v === null
+            ? null
+            : {
+                value: v,
+                type: typeof v === 'number' ? Number : String,
+                align: spec.columns[i]?.align ?? 'left',
+              },
+        ),
+      ),
+    ];
+  });
+  const blob = await writeXlsxFile(
+    data as never,
+    {
+      sheets: sheets.map((s) => s.sheet),
+      columns: sheets.map((s) => s.columns.map((c) => ({ width: c.width ?? 16 }))),
+    } as never,
+  ).toBlob();
+  save(blob, `${fileName}.xlsx`);
+}
+
 export async function exportXlsx(spec: ExportSpec) {
   const { default: writeXlsxFile } = await import('write-excel-file/universal');
   const width = spec.columns.length;

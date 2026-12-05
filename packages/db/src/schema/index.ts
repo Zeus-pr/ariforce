@@ -5,6 +5,7 @@ export * from './devices';
 export * from './outlet-locations';
 export * from './auth';
 export * from './products';
+export * from './division-books';
 export * from './activity';
 export * from './expenses';
 export * from './leave';
