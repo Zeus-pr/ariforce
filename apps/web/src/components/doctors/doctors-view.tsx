@@ -42,6 +42,7 @@ import type { Column } from '@/components/data-table/types';
 import { OutletLocksCard } from '@/components/field/outlet-locks-card';
 import { LookupsProvider, useLookups } from '@/components/masters/lookups';
 import { MasterExport } from '@/components/masters/master-export';
+import { LockDots, lockCount } from '@/components/masters/lock-dots';
 import { masterSource } from '@/components/masters/source';
 import { api, apiReady, toApiError } from '@/lib/api';
 import { addDays, monthLabel, shortDate, thisMonth, todayYmd } from '@/lib/period';
@@ -140,13 +141,16 @@ function DoctorList() {
       mobile: 'primary',
       cell: (d) => (
         <>
-          <Link
-            href={`/doctors?id=${d.id}`}
-            className="font-medium underline-offset-4 hover:underline"
-            data-testid="doctor-link"
-          >
-            {d.name}
-          </Link>
+          <span className="inline-flex items-center gap-2">
+            <LockDots kind="doctors" count={lockCount(d)} />
+            <Link
+              href={`/doctors?id=${d.id}`}
+              className="font-medium underline-offset-4 hover:underline"
+              data-testid="doctor-link"
+            >
+              {d.name}
+            </Link>
+          </span>
           <PlaceholderTag name={d.name} />
         </>
       ),

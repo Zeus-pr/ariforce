@@ -23,13 +23,16 @@ export type TerritoryOptionRow = {
  * are not identical lines.
  */
 /** Towns under a headquarters. The Doctors and Chemists territory filter. */
-export function masterLocalTerritoryFilterOptions(rows: TerritoryOptionRow[]): {
+export function masterLocalTerritoryFilterOptions(
+  rows: TerritoryOptionRow[],
+  hqId?: string | null,
+): {
   value: string;
   label: string;
 }[] {
   const nameOf = new Map(rows.map((r) => [r.id, r.name]));
   return rows
-    .filter((r) => r.level === HIDDEN_LEVEL)
+    .filter((r) => r.level === HIDDEN_LEVEL && (!hqId || r.parentId === hqId))
     .sort((a, b) => a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id))
     .map((r) => {
       const parent = r.parentId ? nameOf.get(r.parentId) : undefined;

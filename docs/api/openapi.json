@@ -23874,6 +23874,13 @@
               }
             ]
           },
+          "divisionId": {
+            "description": "Field force for a hierarchy role. A field person is placed in it. HR, distribution, and system admin ignore it.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "example": "0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70"
+          },
           "series": {
             "anyOf": [
               {

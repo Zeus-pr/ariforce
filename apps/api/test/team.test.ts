@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { T, U } from '@ariforce/db';
+import { DEMO_COMPANY_ID, T, U } from '@ariforce/db';
 import { Pool } from 'pg';
 import { bearerFor } from './support';
 import { AppModule } from '../src/app.module';
@@ -216,6 +216,44 @@ describe.skipIf(!OWNER || !APP)('Team + employees (real API)', () => {
           .send(emp({ role: 'regional_business_manager' }))
       ).status,
     ).toBe(403);
+  });
+
+  it('places a new field person in the division they were given', async () => {
+    const divisionId = '01930000-0000-7000-8000-0000000000d1';
+    const owner = new Pool({ connectionString: OWNER });
+    try {
+      await owner.query(
+        `insert into divisions (id, company_id, code, name, active)
+         values ($1, $2, 'NEUR', 'Neuropsychiatric', true)
+         on conflict (company_id, code) do nothing`,
+        [divisionId, DEMO_COMPANY_ID],
+      );
+      await owner.query(
+        `insert into user_division_members (company_id, user_id, division_id)
+         select $1, $2, $3
+         where not exists (
+           select 1 from user_division_members
+           where user_id = $2 and division_id = $3 and ended_on is null and deleted_at is null
+         )`,
+        [DEMO_COMPANY_ID, U.area, divisionId],
+      );
+      const missing = await http()
+        .post('/v1/employees')
+        .set(as('abm'))
+        .send(emp({ divisionId: '01930000-0000-7000-8000-0000000000d2' }));
+      expect(missing.status).toBe(422);
+      expect(missing.body.error.code).toBe('DIVISION_NOT_FOUND');
+      const res = await http().post('/v1/employees').set(as('abm')).send(emp({ divisionId }));
+      expect(res.status).toBe(201);
+      const mem = await owner.query(
+        `select 1 from user_division_members
+         where user_id = $1 and division_id = $2 and ended_on is null and deleted_at is null`,
+        [res.body.employee.id, divisionId],
+      );
+      expect(mem.rowCount).toBe(1);
+    } finally {
+      await owner.end();
+    }
   });
 
   it('invalid invite token is a 404 INVITE_INVALID', async () => {

@@ -17,7 +17,15 @@ export type TableResult<T> = {
   hasNext: boolean;
 };
 
-export type FilterDef = { id: string; label: string; options: { value: string; label: string }[] };
+export type FilterOption = { value: string; label: string };
+export type FilterDef = {
+  id: string;
+  label: string;
+  options: FilterOption[];
+  /** Options that depend on the other filters. Headquarters narrows Territory. */
+  optionsFor?: (filters: Record<string, string>) => FilterOption[];
+  allLabel?: string;
+};
 
 export type DataSource<T> = {
   fetch: (q: TableQuery, signal: AbortSignal) => Promise<TableResult<T>>;

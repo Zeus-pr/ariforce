@@ -29,6 +29,8 @@ import {
   userRoles,
   users,
   userTerritories,
+  userDivisionMembers,
+  divisions,
   withTenant,
   type Db,
   type Tx,
@@ -546,6 +548,42 @@ export class TeamService {
             isPrimary: i === 0,
           })),
         );
+      if (b.divisionId && isHierarchyRole(b.role)) {
+        const [div] = await tx
+          .select({ id: divisions.id })
+          .from(divisions)
+          .where(
+            and(
+              eq(divisions.id, b.divisionId),
+              eq(divisions.companyId, p.companyId),
+              eq(divisions.active, true),
+              isNull(divisions.deletedAt),
+              isNull(divisions.closedAt),
+            ),
+          );
+        if (!div) throw err(422, 'DIVISION_NOT_FOUND', 'That division was not found.');
+        const rank = ROLE_RANK[b.role];
+        if (mgrId && rank > 0 && rank < ROLE_RANK.director) {
+          const [mem] = await tx
+            .select({ id: userDivisionMembers.id })
+            .from(userDivisionMembers)
+            .where(
+              and(
+                eq(userDivisionMembers.userId, mgrId),
+                eq(userDivisionMembers.divisionId, b.divisionId),
+                isNull(userDivisionMembers.endedOn),
+                isNull(userDivisionMembers.deletedAt),
+              ),
+            );
+          if (!mem)
+            throw err(422, 'MANAGER_OTHER_DIVISION', 'The manager has to belong to that division.');
+        }
+        await tx.insert(userDivisionMembers).values({
+          companyId: p.companyId,
+          userId: u!.id,
+          divisionId: b.divisionId,
+        });
+      }
       await this.audit.record(tx, p, 'employee.created', {
         entityType: 'user',
         entityId: u!.id,

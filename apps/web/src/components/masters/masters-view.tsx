@@ -13,6 +13,7 @@ import { MASTERS, type MasterKind, type MasterRow } from './config';
 import { LookupsProvider, useLookups } from './lookups';
 import { RecordSheet } from './record-sheet';
 import { MasterExport } from './master-export';
+import { LockDots, lockCount } from './lock-dots';
 import { masterSource } from './source';
 import { useRole } from '@/components/shell/role-context';
 import { canWriteMasters } from '@/lib/permissions';
@@ -64,10 +65,13 @@ function useColumns(kind: MasterKind): Column<MasterRow>[] {
       mobile: 'primary',
       className: 'font-medium',
       cell: (r) => (
-        <>
-          {r.name}
-          {kind === 'doctors' && <PlaceholderTag name={r.name} />}
-        </>
+        <span className="inline-flex items-center gap-2">
+          <LockDots kind={kind} count={lockCount(r)} />
+          <span>
+            {r.name}
+            {kind === 'doctors' && <PlaceholderTag name={r.name} />}
+          </span>
+        </span>
       ),
     };
     if (kind === 'doctors')
