@@ -190,6 +190,10 @@ export const EmployeeUpdate = z
       description:
         'Move within the subtree. null (system admin only) clears it; directors and functional roles never have one',
     }),
+    divisionId: Id.optional().meta({
+      description:
+        'Places a hierarchy role in this field force and ends their other open membership. HR, distribution, and system admin ignore it.',
+    }),
     status: z.enum(['active', 'suspended']).optional().meta({
       description: 'suspended = deactivate (sign-in blocked); active = reactivate',
     }),

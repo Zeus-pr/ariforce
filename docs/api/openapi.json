@@ -24574,6 +24574,13 @@
               }
             ]
           },
+          "divisionId": {
+            "description": "Places a hierarchy role in this field force and ends their other open membership. HR, distribution, and system admin ignore it.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "example": "0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70"
+          },
           "status": {
             "description": "suspended = deactivate (sign-in blocked); active = reactivate",
             "type": "string",
@@ -30583,6 +30590,21 @@
               "description": "UUIDv7 identifier",
               "example": "0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70"
             }
+          },
+          "divisionId": {
+            "description": "The field force they belong to, when they have one.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "UUIDv7 identifier",
+                "example": "0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "territories": {
             "description": "Same as territoryIds, primary first",
