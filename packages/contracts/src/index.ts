@@ -10,6 +10,7 @@ export * from './schemas/products';
 export * from './schemas/product-prices';
 export * from './schemas/imports';
 export * from './schemas/field';
+export * from './schemas/pob';
 export * from './schemas/dcr';
 export * from './schemas/kpis';
 export * from './schemas/bot';
