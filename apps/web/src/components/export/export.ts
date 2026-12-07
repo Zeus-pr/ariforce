@@ -114,13 +114,15 @@ export async function exportXlsxSheets(fileName: string, sheets: ExportSheet[]) 
         const col = spec.columns[i];
         const percent = !!col?.header.includes('%');
         const money = col?.align === 'right' && !percent;
+        const numeric = typeof value === 'number';
         const base = rowIndex % 2 ? SAND : WHITE;
         return painted({
-          value: value ?? '',
-          type: typeof value === 'number' ? Number : String,
+          value: numeric ? value : (value ?? ''),
+          type: numeric ? Number : String,
           align: col?.align ?? 'left',
-          format: percent ? '0.0"%"' : money ? '"₹"#,##0' : undefined,
-          backgroundColor: percent && typeof value === 'number' ? achievement(value) : base,
+          ...(numeric && percent ? { format: '0.0"%"' } : {}),
+          ...(numeric && money ? { format: '"₹"#,##0' } : {}),
+          backgroundColor: percent && numeric ? achievement(value) : base,
           color: INK,
           height: 18,
         });
@@ -133,12 +135,13 @@ export async function exportXlsxSheets(fileName: string, sheets: ExportSheet[]) 
           const sum = money
             ? spec.rows.reduce((n, row) => n + (typeof row[i] === 'number' ? row[i] : 0), 0)
             : null;
+          const numeric = typeof sum === 'number';
           return painted({
-            value: i === 0 ? 'Total' : (sum ?? ''),
-            type: typeof sum === 'number' ? Number : String,
+            value: i === 0 ? 'Total' : numeric ? sum : '',
+            type: i === 0 || !numeric ? String : Number,
             fontWeight: 'bold',
             align: i === 0 ? 'left' : (col.align ?? 'left'),
-            format: money ? '"₹"#,##0' : undefined,
+            ...(numeric && i !== 0 ? { format: '"₹"#,##0' } : {}),
             backgroundColor: GOLD,
             color: INK,
             height: 22,
