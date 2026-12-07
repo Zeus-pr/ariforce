@@ -144,7 +144,7 @@ function fromPerson(p: Person): Draft {
   next.role = ROLES.includes(role) ? role : 'business_manager';
   next.territoryId = p.territoryIds[0] ?? '';
   next.managerId = p.managerId ?? '';
-  next.divisionId = '';
+  next.divisionId = p.divisionId ?? '';
   return next;
 }
 
@@ -468,7 +468,7 @@ export function EmployeeForm({ personId }: { personId: string | null }) {
       setError(draft.role === 'business_manager' ? 'Pick a headquarters.' : 'Pick a place.');
       return;
     }
-    if (!person && needsPlace(draft.role) && divisions.length > 0 && !draft.divisionId) {
+    if (needsPlace(draft.role) && divisions.length > 0 && !draft.divisionId) {
       setTab('overview');
       setError('Pick a division.');
       return;
@@ -526,6 +526,12 @@ export function EmployeeForm({ personId }: { personId: string | null }) {
       } else if (person.territoryIds.length) patch.territoryIds = [];
       const manager = needsManager(draft.role) ? draft.managerId || null : null;
       if (manager !== (person.managerId ?? null)) patch.managerId = manager;
+      if (
+        needsPlace(draft.role) &&
+        draft.divisionId &&
+        draft.divisionId !== (person.divisionId ?? '')
+      )
+        patch.divisionId = draft.divisionId;
       await updatePerson(person.id, patch);
       const fresh = await findPerson(person.id);
       if (fresh) {
@@ -783,7 +789,7 @@ export function EmployeeForm({ personId }: { personId: string | null }) {
                 ))}
               </select>
             </div>
-            {!person && needsPlace(draft.role) && (
+            {needsPlace(draft.role) && (
               <div className="grid gap-1.5">
                 <Label htmlFor="hr-division">
                   Division <span className="text-primary">*</span>

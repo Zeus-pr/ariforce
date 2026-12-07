@@ -817,6 +817,65 @@ export class TeamService {
             })),
           );
       }
+      const placedRole = b.role ?? [...t.roles].sort((a, c) => ROLE_RANK[c] - ROLE_RANK[a])[0];
+      if (b.divisionId && placedRole && isHierarchyRole(placedRole)) {
+        const [div] = await tx
+          .select({ id: divisions.id })
+          .from(divisions)
+          .where(
+            and(
+              eq(divisions.id, b.divisionId),
+              eq(divisions.companyId, p.companyId),
+              eq(divisions.active, true),
+              isNull(divisions.deletedAt),
+              isNull(divisions.closedAt),
+            ),
+          );
+        if (!div) throw err(422, 'DIVISION_NOT_FOUND', 'That division was not found.');
+        if (mgrAfter && newRank > 0 && newRank < DIRECTOR_RANK) {
+          const [mgrMem] = await tx
+            .select({ id: userDivisionMembers.id })
+            .from(userDivisionMembers)
+            .where(
+              and(
+                eq(userDivisionMembers.userId, mgrAfter),
+                eq(userDivisionMembers.divisionId, b.divisionId),
+                isNull(userDivisionMembers.endedOn),
+                isNull(userDivisionMembers.deletedAt),
+              ),
+            );
+          if (!mgrMem)
+            throw err(422, 'MANAGER_OTHER_DIVISION', 'The manager has to belong to that division.');
+        }
+        const [already] = await tx
+          .select({ id: userDivisionMembers.id })
+          .from(userDivisionMembers)
+          .where(
+            and(
+              eq(userDivisionMembers.userId, id),
+              eq(userDivisionMembers.divisionId, b.divisionId),
+              isNull(userDivisionMembers.endedOn),
+              isNull(userDivisionMembers.deletedAt),
+            ),
+          );
+        if (!already)
+          await tx.insert(userDivisionMembers).values({
+            companyId: p.companyId,
+            userId: id,
+            divisionId: b.divisionId,
+          });
+        await tx
+          .update(userDivisionMembers)
+          .set({ endedOn: sql`current_date`, updatedAt: new Date() })
+          .where(
+            and(
+              eq(userDivisionMembers.userId, id),
+              ne(userDivisionMembers.divisionId, b.divisionId),
+              isNull(userDivisionMembers.endedOn),
+              isNull(userDivisionMembers.deletedAt),
+            ),
+          );
+      }
       const { hasLogin: _h, rank: _r, ...before } = t;
       await this.audit.record(
         tx,
