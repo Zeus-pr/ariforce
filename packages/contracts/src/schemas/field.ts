@@ -101,6 +101,9 @@ export const UserSummary = z
     managerId: Id.nullable(),
     managerName: z.string().nullable().optional(),
     territoryIds: z.array(Id),
+    divisionId: Id.nullable()
+      .optional()
+      .meta({ description: 'The field force they belong to, when they have one.' }),
     territories: z
       .array(z.object({ id: Id, name: z.string(), code: z.string().nullable(), level: z.string() }))
       .optional()

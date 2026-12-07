@@ -21,6 +21,7 @@ import {
   authSession,
   userInvites,
   userTerritories,
+  userDivisionMembers,
   users,
   workTypes,
 } from '@ariforce/db';
@@ -370,6 +371,22 @@ export class UsersController {
             .where(inArray(userTerritories.userId, ids))
             .orderBy(desc(userTerritories.isPrimary), asc(territories.name))
         : [];
+      const mem = ids.length
+        ? await tx
+            .select({
+              userId: userDivisionMembers.userId,
+              divisionId: userDivisionMembers.divisionId,
+            })
+            .from(userDivisionMembers)
+            .where(
+              and(
+                inArray(userDivisionMembers.userId, ids),
+                isNull(userDivisionMembers.endedOn),
+                isNull(userDivisionMembers.deletedAt),
+              ),
+            )
+            .orderBy(asc(userDivisionMembers.startedOn))
+        : [];
       const mgrIds = [...new Set(page.map((u) => u.managerId).filter((x): x is string => !!x))];
       const mgrs = mgrIds.length
         ? await tx
@@ -426,6 +443,7 @@ export class UsersController {
           managerId: u.managerId,
           managerName: mgrs.find((m) => m.id === u.managerId)?.name ?? null,
           territoryIds: tt.filter((t) => t.userId === u.id).map((t) => t.id),
+          divisionId: mem.find((m) => m.userId === u.id)?.divisionId ?? null,
           territories: tt
             .filter((t) => t.userId === u.id)
             .map(({ id, name, code, level }) => ({ id, name, code, level })),

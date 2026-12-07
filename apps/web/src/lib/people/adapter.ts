@@ -22,6 +22,7 @@ export type PersonPatch = {
   role?: Role;
   territoryIds?: string[];
   managerId?: string | null;
+  divisionId?: string;
   status?: 'active' | 'suspended';
 } & Partial<EmployeeProfile>;
 export type PeopleQuery = {

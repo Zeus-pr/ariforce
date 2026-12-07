@@ -4414,6 +4414,12 @@ export interface components {
       /** @description Move within the subtree. null (system admin only) clears it; directors and functional roles never have one */
       managerId?: string | null;
       /**
+       * Format: uuid
+       * @description Places a hierarchy role in this field force and ends their other open membership. HR, distribution, and system admin ignore it.
+       * @example 0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70
+       */
+      divisionId?: string;
+      /**
        * @description suspended = deactivate (sign-in blocked); active = reactivate
        * @enum {string}
        */
@@ -6168,6 +6174,8 @@ export interface components {
       managerId: string | null;
       managerName?: string | null;
       territoryIds: string[];
+      /** @description The field force they belong to, when they have one. */
+      divisionId?: string | null;
       /** @description Same as territoryIds, primary first */
       territories?: {
         /**
