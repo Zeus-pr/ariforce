@@ -163,8 +163,9 @@ export class NotificationsService {
   }
 
   /**
-   * Reviewers of `userId`: the manager chain upward (max 6 levels), active, holding `perm` through a
-   * role. Never throws: a failure is logged and nobody is returned.
+   * The nearest manager of `userId` who can act: active, in the reporting line, holding `perm`,
+   * and in the field force (rank above the company-wide roles). HR, accounts, distribution and
+   * system admin are not reviewers. Never throws: a failure is logged and nobody is returned.
    */
   async reviewerChain(tx: Tx, userId: string, perm: string): Promise<string[]> {
     try {
@@ -177,8 +178,10 @@ export class NotificationsService {
           select up.id from up join users u on u.id = up.id
           where u.deleted_at is null and u.status = 'active' and exists (
             select 1 from user_roles ur join roles r on r.id = ur.role_id
-            where ur.user_id = up.id and r.deleted_at is null and ${perm} = any(r.permissions))
-          order by up.depth`);
+            where ur.user_id = up.id and r.deleted_at is null and r.rank > 0
+              and ${perm} = any(r.permissions))
+          order by up.depth
+          limit 1`);
         return r.rows.map((x) => x.id);
       });
     } catch (e) {

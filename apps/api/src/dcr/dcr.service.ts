@@ -146,7 +146,7 @@ export class DcrService {
 
   /**
    * After a DCR submit (same transaction; never fails it). Director: dcr.approved to themselves
-   * (system, autoApproved). Others: dcr.submitted ('waiting for you') to the dcr:review chain.
+   * (system, autoApproved). Others: dcr.submitted ('waiting for you') to the nearest manager who reviews DCRs.
    */
   async notifySubmit(tx: Tx, p: Principal, d: typeof dcrs.$inferSelect) {
     // Resolve dcr_missing / punch_without_dcr for the day within a minute (not the next daily run).

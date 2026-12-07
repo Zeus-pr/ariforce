@@ -900,7 +900,7 @@ export class ExpensesService implements OnModuleInit {
   /**
    * expense.blocked ('DCRs waiting for you') after a DCR_NOT_APPROVED gate failure (approve, or a
    * director's auto-approved submit). The whole action rolled back, so this runs in its own
-   * transaction, best effort. To the claimant's dcr:review chain (who can approve the DCRs), not the
+   * transaction, best effort. To the claimant's nearest DCR reviewer, not the
    * actor; a director claimant has no chain, so nobody (the director sees the 409 inline).
    */
   async notifyBlocked(p: Principal, claimId: string, e: unknown) {
