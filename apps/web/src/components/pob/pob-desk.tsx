@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import NumberFlow from '@number-flow/react';
 import { LoaderCircle } from 'lucide-react';
-import type { PobLineView, PobTotals } from '@ariforce/contracts';
+import type { PobBar, PobLineView, PobTotals } from '@ariforce/contracts';
 import { Button } from '@ariforce/ui/components/button';
 import { Input } from '@ariforce/ui/components/input';
 import {
@@ -18,6 +19,7 @@ import {
   masterTerritoryFilterOptions,
 } from '@/components/masters/territory-filter';
 import { MonthSwitch, useMonth } from '@/components/performance/perf-ui';
+import { PobBars } from '@/components/pob/pob-charts';
 import { API_URL, api, apiReady } from '@/lib/api';
 import { useTerritories } from '@/lib/query';
 import { roleLevel } from '@/lib/roles';
@@ -39,6 +41,9 @@ type Page = {
   items: PobLineView[];
   nextCursor: string | null;
   totals: PobTotals;
+  byHeadquarters: PobBar[];
+  byProduct: PobBar[];
+  byPerson: PobBar[];
 };
 
 export function PobDesk() {
@@ -133,7 +138,16 @@ export function PobDesk() {
       const body = (await res.json()) as Page;
       if (!res.ok) return;
       setPage((cur) =>
-        cur ? { ...body, items: [...cur.items, ...body.items], totals: cur.totals } : body,
+        cur
+          ? {
+              ...body,
+              items: [...cur.items, ...body.items],
+              totals: cur.totals,
+              byHeadquarters: cur.byHeadquarters,
+              byProduct: cur.byProduct,
+              byPerson: cur.byPerson,
+            }
+          : body,
       );
     } finally {
       setMore(false);
@@ -224,18 +238,44 @@ export function PobDesk() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(
           [
-            ['Orders', totals ? String(totals.orders) : '—'],
-            ['Lines', totals ? String(totals.lines) : '—'],
-            ['Quantity', totals ? totals.quantity.toLocaleString('en-IN') : '—'],
-            ['Value', totals ? inr.format(totals.value) : '—'],
+            ['Orders', totals?.orders ?? 0, false],
+            ['Lines', totals?.lines ?? 0, false],
+            ['Quantity', totals?.quantity ?? 0, false],
+            ['Value', totals?.value ?? 0, true],
           ] as const
-        ).map(([label, value]) => (
+        ).map(([label, value, money]) => (
           <div key={label} className="rounded-lg border bg-card px-4 py-3">
             <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">{value}</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">
+              {totals ? (
+                <NumberFlow
+                  value={value}
+                  locales="en-IN"
+                  format={
+                    money
+                      ? { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }
+                      : { maximumFractionDigits: 0 }
+                  }
+                />
+              ) : (
+                '—'
+              )}
+            </p>
           </div>
         ))}
       </div>
+      {page &&
+        (page.byHeadquarters.length > 0 ||
+          page.byProduct.length > 0 ||
+          page.byPerson.length > 0) && (
+          <div className="grid gap-4 xl:grid-cols-2">
+            <PobBars bars={page.byHeadquarters} label="Value by headquarters" />
+            <PobBars bars={page.byPerson} label="Value by person" />
+            <div className="xl:col-span-2">
+              <PobBars bars={page.byProduct} label="Value by product" />
+            </div>
+          </div>
+        )}
       <Table>
         <TableHeader>
           <TableRow>

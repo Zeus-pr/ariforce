@@ -31805,12 +31805,33 @@
           },
           "totals": {
             "$ref": "#/components/schemas/PobTotals"
+          },
+          "byHeadquarters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PobBar"
+            }
+          },
+          "byProduct": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PobBar"
+            }
+          },
+          "byPerson": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PobBar"
+            }
           }
         },
         "required": [
           "items",
           "nextCursor",
-          "totals"
+          "totals",
+          "byHeadquarters",
+          "byProduct",
+          "byPerson"
         ],
         "additionalProperties": false
       },
@@ -31989,6 +32010,28 @@
           "lines",
           "quantity",
           "value"
+        ],
+        "additionalProperties": false
+      },
+      "PobBar": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "quantity"
         ],
         "additionalProperties": false
       },

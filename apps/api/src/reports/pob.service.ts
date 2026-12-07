@@ -1,5 +1,5 @@
 import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
-import type { PobLineView, PobList, PobListQuery, PobTotals } from '@ariforce/contracts';
+import type { PobBar, PobLineView, PobList, PobListQuery, PobTotals } from '@ariforce/contracts';
 import type { Tx } from '@ariforce/db';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Principal } from '../auth/principal';
@@ -159,15 +159,21 @@ export class PobService {
       const { from, to } = await this.bounds(tx, p, q.month);
       const team = this.team(p, q.userId);
       const where = whereOf(from, to, team, q, cursor);
+      const whole = whereOf(from, to, team, q, null);
       const limit = q.limit ?? 50;
-      const [rows, totals] = await Promise.all([
+      const [rows, totals, byHeadquarters, byProduct, byPerson] = await Promise.all([
         read<Row>(
           tx,
           sql`${SELECT} ${FROM} where ${where}
               order by c.date desc, p.id desc
               limit ${limit + 1}`,
         ),
-        this.totals(tx, where),
+        this.totals(tx, whole),
+        cursor
+          ? Promise.resolve([] as PobBar[])
+          : this.bars(tx, whole, sql`coalesce(hq.name, 'No headquarters')`),
+        cursor ? Promise.resolve([] as PobBar[]) : this.bars(tx, whole, sql`pr.name`),
+        cursor ? Promise.resolve([] as PobBar[]) : this.bars(tx, whole, sql`u.name`),
       ]);
       const page = rows.slice(0, limit).map(lineOf);
       const more = rows[limit];
@@ -177,6 +183,9 @@ export class PobService {
           ? Buffer.from(`${String(more.date).slice(0, 10)}|${more.id}`).toString('base64url')
           : null,
         totals,
+        byHeadquarters,
+        byProduct,
+        byPerson,
       };
     });
   }
@@ -239,6 +248,26 @@ export class PobService {
     if (team && !team.includes(userId))
       throw new NotFoundException('This person is not on your team');
     return [userId];
+  }
+
+  private async bars(tx: Tx, where: SQL, name: SQL): Promise<PobBar[]> {
+    const rows = await read<{ name: string; value: string; quantity: number }>(
+      tx,
+      sql`select ${name} as name,
+                 coalesce(sum(p.value), 0)::text as value,
+                 coalesce(sum(p.quantity), 0)::int as quantity
+          ${FROM} where ${where}
+          group by 1
+          order by sum(p.value) desc nulls last
+          limit 12`,
+    );
+    return rows
+      .filter((row) => row.name)
+      .map((row) => ({
+        name: row.name,
+        value: Number(row.value) || 0,
+        quantity: Number(row.quantity) || 0,
+      }));
   }
 
   private async totals(tx: Tx, where: SQL): Promise<PobTotals> {

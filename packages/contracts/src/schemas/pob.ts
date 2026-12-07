@@ -38,11 +38,25 @@ export const PobTotals = z
   .meta({ id: 'PobTotals' });
 export type PobTotals = z.infer<typeof PobTotals>;
 
+/** One bar on the POB page. Value is the month total at price to stockist. */
+export const PobBar = z
+  .object({
+    name: z.string(),
+    value: z.number(),
+    quantity: z.int().min(0),
+  })
+  .meta({ id: 'PobBar' });
+export type PobBar = z.infer<typeof PobBar>;
+
 export const PobList = z
   .object({
     items: z.array(PobLineView),
     nextCursor: z.string().nullable(),
     totals: PobTotals,
+    /** Highest twelve for the whole filtered month, not just this page. */
+    byHeadquarters: z.array(PobBar),
+    byProduct: z.array(PobBar),
+    byPerson: z.array(PobBar),
   })
   .meta({ id: 'PobList' });
 export type PobList = z.infer<typeof PobList>;

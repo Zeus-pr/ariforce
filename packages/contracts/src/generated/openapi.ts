@@ -6366,6 +6366,9 @@ export interface components {
       items: components['schemas']['PobLineView'][];
       nextCursor: string | null;
       totals: components['schemas']['PobTotals'];
+      byHeadquarters: components['schemas']['PobBar'][];
+      byProduct: components['schemas']['PobBar'][];
+      byPerson: components['schemas']['PobBar'][];
     };
     PobLineView: {
       /**
@@ -6421,6 +6424,11 @@ export interface components {
       lines: number;
       quantity: number;
       value: number;
+    };
+    PobBar: {
+      name: string;
+      value: number;
+      quantity: number;
     };
     KpiReport: {
       /**
