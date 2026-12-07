@@ -80,6 +80,7 @@ import {
   type ZodOpenApiPathsObject,
 } from 'zod-openapi';
 import { ErrorBody, Id, IdParam, IdempotencyKeyHeader, Month, page } from './schemas/common';
+import { PobList, PobListQuery } from './schemas/pob';
 import {
   ImportJob,
   ImportRequest,
@@ -1001,6 +1002,42 @@ function buildDocument(): OpenApiDocument {
             },
             '403': err('Missing reports:read'),
             '422': err('MONTH_IN_FUTURE or an invalid month'),
+          },
+        }),
+      },
+      '/v1/pob': {
+        get: op({
+          tags: ['KPIs'],
+          operationId: 'listPob',
+          summary:
+            'Orders booked on chemist and stockist visits for the month. A representative sees their own. A manager sees the team. One row is one product line. Value is quantity times price to stockist.',
+          requestParams: { query: PobListQuery },
+          responses: {
+            '200': { description: 'Page of order lines and the month totals', ...json(PobList) },
+            '403': err('Missing field:read'),
+            '404': err('That person is not on your team'),
+            '422': err('MONTH_IN_FUTURE or a bad cursor'),
+          },
+        }),
+      },
+      '/v1/pob/excel': {
+        get: op({
+          tags: ['KPIs'],
+          operationId: 'downloadPobExcel',
+          summary:
+            'Master POB workbook for the same month and filters as the list. Each headquarters is its own sheet.',
+          requestParams: { query: PobListQuery.omit({ limit: true, cursor: true }) },
+          responses: {
+            '200': {
+              description: 'Workbook (content-disposition: attachment)',
+              content: {
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
+                  schema: z.string().meta({ format: 'binary' }),
+                },
+              },
+            },
+            '403': err('Missing field:read'),
+            '422': err('MONTH_IN_FUTURE'),
           },
         }),
       },

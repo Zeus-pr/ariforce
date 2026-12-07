@@ -915,6 +915,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/pob': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Orders booked on chemist and stockist visits for the month. A representative sees their own. A manager sees the team. One row is one product line. Value is quantity times price to stockist. */
+    get: operations['listPob'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/pob/excel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Master POB workbook for the same month and filters as the list. Each headquarters is its own sheet. */
+    get: operations['downloadPobExcel'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/reports/visit-breakdown': {
     parameters: {
       query?: never;
@@ -6327,6 +6361,74 @@ export interface components {
       inFence: boolean | null;
       /** @description R2 key (upload purpose visit_attachment) */
       selfieFileKey: string | null;
+    };
+    PobList: {
+      items: components['schemas']['PobLineView'][];
+      nextCursor: string | null;
+      totals: components['schemas']['PobTotals'];
+      byHeadquarters: components['schemas']['PobBar'][];
+      byProduct: components['schemas']['PobBar'][];
+      byPerson: components['schemas']['PobBar'][];
+    };
+    PobLineView: {
+      /**
+       * Format: uuid
+       * @description UUIDv7 identifier
+       * @example 0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70
+       */
+      id: string;
+      /** Format: date */
+      date: string;
+      /** @enum {string} */
+      outletKind: 'chemist' | 'stockist';
+      /**
+       * Format: uuid
+       * @description UUIDv7 identifier
+       * @example 0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70
+       */
+      outletId: string;
+      outletName: string;
+      /**
+       * Format: uuid
+       * @description UUIDv7 identifier
+       * @example 0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70
+       */
+      productId: string;
+      productName: string;
+      quantity: number;
+      stockistId: string | null;
+      stockistName: string | null;
+      /** @description INR at price to stockist. Null when the product had no price. */
+      value: number | null;
+      /**
+       * Format: uuid
+       * @description UUIDv7 identifier
+       * @example 0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70
+       */
+      userId: string;
+      userName: string;
+      headquartersId: string | null;
+      headquartersName: string | null;
+      territoryName: string | null;
+      /**
+       * Format: uuid
+       * @description UUIDv7 identifier
+       * @example 0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70
+       */
+      dcrId: string;
+      /** @enum {string} */
+      dcrStatus: 'draft' | 'submitted' | 'approved';
+    };
+    PobTotals: {
+      orders: number;
+      lines: number;
+      quantity: number;
+      value: number;
+    };
+    PobBar: {
+      name: string;
+      value: number;
+      quantity: number;
     };
     KpiReport: {
       /**
@@ -14252,6 +14354,138 @@ export interface operations {
         };
       };
       /** @description MONTH_IN_FUTURE or an invalid month */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  listPob: {
+    parameters: {
+      query: {
+        limit?: number;
+        /** @description Opaque cursor from `nextCursor` */
+        cursor?: string;
+        /** @description Free-text search (name, code) */
+        q?: string;
+        /** @description Month (YYYY-MM) */
+        month: string;
+        /** @description Headquarters the outlet is filed under */
+        territoryId?: string;
+        /** @description Town under that headquarters */
+        localTerritoryId?: string;
+        /** @description The person who booked the order */
+        userId?: string;
+        stockistId?: string;
+        productId?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page of order lines and the month totals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PobList'];
+        };
+      };
+      /** @description Not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description Missing field:read */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description That person is not on your team */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description MONTH_IN_FUTURE or a bad cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+    };
+  };
+  downloadPobExcel: {
+    parameters: {
+      query: {
+        /** @description Free-text search (name, code) */
+        q?: string;
+        /** @description Month (YYYY-MM) */
+        month: string;
+        /** @description Headquarters the outlet is filed under */
+        territoryId?: string;
+        /** @description Town under that headquarters */
+        localTerritoryId?: string;
+        /** @description The person who booked the order */
+        userId?: string;
+        stockistId?: string;
+        productId?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Workbook (content-disposition: attachment) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': string;
+        };
+      };
+      /** @description Not signed in */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description Missing field:read */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Error'];
+        };
+      };
+      /** @description MONTH_IN_FUTURE */
       422: {
         headers: {
           [name: string]: unknown;

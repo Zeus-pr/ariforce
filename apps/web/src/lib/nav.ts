@@ -26,6 +26,7 @@ import {
   Route,
   Megaphone,
   Map,
+  ShoppingCart,
 } from 'lucide-react';
 
 import { seesExpenses } from './expenses/model';
@@ -124,6 +125,14 @@ export const NAV: NavItem[] = [
     href: '/chemists',
     icon: Pill,
     roles: ROLES.filter((r) => r !== 'hr' && r !== 'distribution_head'),
+    section: 'business',
+  },
+  {
+    slug: 'pob',
+    title: 'POB',
+    href: '/pob',
+    icon: ShoppingCart,
+    roles: [...SALES.filter((r) => r !== 'accountant'), 'system_admin'],
     section: 'business',
   },
   {
