@@ -218,6 +218,15 @@ describe.skipIf(!OWNER || !APP)('Team + employees (real API)', () => {
     ).toBe(403);
   });
 
+  it('refuses a division that is not in the company', async () => {
+    const res = await http()
+      .post('/v1/employees')
+      .set(as('abm'))
+      .send(emp({ divisionId: '01930000-0000-7000-8000-0000000000d2' }));
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('DIVISION_NOT_FOUND');
+  });
+
   it('invalid invite token is a 404 INVITE_INVALID', async () => {
     const r = await http()
       .post('/v1/invites/accept')

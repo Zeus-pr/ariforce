@@ -8,7 +8,7 @@ import { Input } from '@ariforce/ui/components/input';
 import { Label } from '@ariforce/ui/components/label';
 import { toast } from '@ariforce/ui/components/sonner';
 import { cn } from '@ariforce/ui/lib/utils';
-import { api, apiReady, toApiError } from '@/lib/api';
+import { API_URL, api, apiReady, toApiError } from '@/lib/api';
 import { assignMessage } from '@/lib/assign-errors';
 import {
   failure,
@@ -109,6 +109,7 @@ type Draft = Record<TextKey, string> & {
   role: Role;
   territoryId: string;
   managerId: string;
+  divisionId: string;
 };
 
 const functional = (role: Role) => roleLevel(role) === 0;
@@ -124,6 +125,7 @@ function blank(): Draft {
     role: 'business_manager',
     territoryId: '',
     managerId: '',
+    divisionId: '',
   };
 }
 
@@ -142,6 +144,7 @@ function fromPerson(p: Person): Draft {
   next.role = ROLES.includes(role) ? role : 'business_manager';
   next.territoryId = p.territoryIds[0] ?? '';
   next.managerId = p.managerId ?? '';
+  next.divisionId = '';
   return next;
 }
 
@@ -345,6 +348,7 @@ export function EmployeeForm({ personId }: { personId: string | null }) {
   const [draft, setDraft] = useState<Draft>(blank);
   const [saved, setSaved] = useState(JSON.stringify(blank()));
   const [places, setPlaces] = useState<Terr[]>([]);
+  const [divisions, setDivisions] = useState<{ id: string; name: string }[]>([]);
   const [managers, setManagers] = useState<Person[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
@@ -360,6 +364,13 @@ export function EmployeeForm({ personId }: { personId: string | null }) {
         );
       })
       .catch(() => live && setPlaces([]));
+    void fetch(`${API_URL}/v1/division-books`, { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : { items: [] }))
+      .then((json: { items?: { id: string; name: string; active?: boolean }[] }) => {
+        if (!live) return;
+        setDivisions((json.items ?? []).filter((d) => d.active !== false));
+      })
+      .catch(() => live && setDivisions([]));
     void (async () => {
       const rows: Person[] = [];
       let cursor: string | undefined;
@@ -457,6 +468,11 @@ export function EmployeeForm({ personId }: { personId: string | null }) {
       setError(draft.role === 'business_manager' ? 'Pick a headquarters.' : 'Pick a place.');
       return;
     }
+    if (!person && needsPlace(draft.role) && divisions.length > 0 && !draft.divisionId) {
+      setTab('overview');
+      setError('Pick a division.');
+      return;
+    }
     if (draft.noticeDays.trim() && whole(draft.noticeDays) == null) {
       setTab('joining');
       setError('Notice days must be a whole number.');
@@ -480,6 +496,7 @@ export function EmployeeForm({ personId }: { personId: string | null }) {
             role: draft.role,
             territoryIds: needsPlace(draft.role) && draft.territoryId ? [draft.territoryId] : [],
             managerId: needsManager(draft.role) ? draft.managerId || null : null,
+            ...(needsPlace(draft.role) && draft.divisionId ? { divisionId: draft.divisionId } : {}),
             ...profile,
           } as never,
         });
@@ -766,6 +783,27 @@ export function EmployeeForm({ personId }: { personId: string | null }) {
                 ))}
               </select>
             </div>
+            {!person && needsPlace(draft.role) && (
+              <div className="grid gap-1.5">
+                <Label htmlFor="hr-division">
+                  Division <span className="text-primary">*</span>
+                </Label>
+                <select
+                  id="hr-division"
+                  className={SELECT}
+                  required={divisions.length > 0}
+                  value={draft.divisionId}
+                  onChange={(e) => setDraft((d) => ({ ...d, divisionId: e.target.value }))}
+                >
+                  <option value="">Select</option>
+                  {divisions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             {needsManager(draft.role) && (
               <div className="grid gap-1.5">
                 <Label htmlFor="hr-manager">

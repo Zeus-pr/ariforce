@@ -12,10 +12,14 @@ import {
 const SORT_KEYS: Record<string, string> = { name: 'name', city: 'city', updated: 'updatedAt' };
 /** Table filter id -> API query param. Doctors and chemists filter by headquarters and territory. */
 const FILTER_PARAMS: Record<MasterKind, string[]> = {
-  doctors: ['territoryId', 'localTerritoryId', 'specialtyId'],
-  chemists: ['territoryId', 'localTerritoryId'],
-  stockists: ['territoryId'],
+  doctors: ['territoryId', 'localTerritoryId', 'specialtyId', 'locked'],
+  chemists: ['territoryId', 'localTerritoryId', 'locked'],
+  stockists: ['territoryId', 'locked'],
 };
+const LOCK_OPTIONS = [
+  { value: 'true', label: 'Locked' },
+  { value: 'false', label: 'Not locked' },
+];
 
 const fetchers = new Map<MasterKind, DataSource<MasterRow>['fetch']>();
 
@@ -65,8 +69,20 @@ export function masterSource(kind: MasterKind, lk: Lookups): DataSource<MasterRo
       id: 'localTerritoryId',
       label: 'Territory',
       options: masterLocalTerritoryFilterOptions(lk.territories),
+      ...(lk.ready
+        ? {
+            optionsFor: (selected: Record<string, string>) =>
+              masterLocalTerritoryFilterOptions(lk.territories, selected.territoryId || null),
+          }
+        : {}),
     });
   if (kind === 'doctors')
     filters.push({ id: 'specialtyId', label: 'Specialty', options: opt(lk.specialties) });
+  filters.push({
+    id: 'locked',
+    label: 'Lock',
+    allLabel: 'Any lock',
+    options: LOCK_OPTIONS,
+  });
   return { searchable: true, sortable: Object.keys(SORT_KEYS), filters, fetch };
 }

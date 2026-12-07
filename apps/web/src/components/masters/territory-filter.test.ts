@@ -43,4 +43,12 @@ describe('master territory filter', () => {
     assert.equal(byId['patch-a'], 'Burdwan · Burdwan Anamoy');
     assert.equal(byId['patch-d'], 'Durgapur · Durgapur');
   });
+
+  it('keeps only the towns of the selected headquarters', () => {
+    const options = masterLocalTerritoryFilterOptions(rows, 'anamoy');
+    assert.deepEqual(
+      options.map((o) => o.value),
+      ['patch-a'],
+    );
+  });
 });

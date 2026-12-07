@@ -109,6 +109,19 @@ export function DataTable<T>({
     return () => ctrl.abort();
   }, [key, source, reloadKey, retry]);
 
+  useEffect(() => {
+    const next = { ...query.filters };
+    let changed = false;
+    for (const f of source.filters) {
+      if (!f.optionsFor || !next[f.id]) continue;
+      if (!f.optionsFor(next).some((o) => o.value === next[f.id])) {
+        delete next[f.id];
+        changed = true;
+      }
+    }
+    if (changed) setQuery({ filters: next });
+  }, [query.filters, source, setQuery]);
+
   const data = state.status === 'error' ? undefined : state.data;
   const loading = state.status === 'loading';
   const totalPages =
@@ -139,27 +152,39 @@ export function DataTable<T>({
             />
           </div>
         )}
-        {source.filters.map((f) => (
-          <Select
-            key={f.id}
-            value={query.filters[f.id] ?? ALL}
-            onValueChange={(v) =>
-              setQuery({ filters: { ...query.filters, [f.id]: v === ALL ? '' : v } })
-            }
-          >
-            <SelectTrigger className="sm:w-48" aria-label={f.label}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All {f.label.toLowerCase()}</SelectItem>
-              {f.options.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ))}
+        {source.filters.map((f) => {
+          const options = f.optionsFor ? f.optionsFor(query.filters) : f.options;
+          const picked = query.filters[f.id];
+          const value = picked && options.some((o) => o.value === picked) ? picked : ALL;
+          return (
+            <Select
+              key={f.id}
+              value={value}
+              onValueChange={(v) => {
+                const next = { ...query.filters, [f.id]: v === ALL ? '' : v };
+                if (!next[f.id]) delete next[f.id];
+                for (const other of source.filters) {
+                  if (!other.optionsFor || other.id === f.id || !next[other.id]) continue;
+                  const allowed = other.optionsFor(next);
+                  if (!allowed.some((o) => o.value === next[other.id])) delete next[other.id];
+                }
+                setQuery({ filters: next });
+              }}
+            >
+              <SelectTrigger className="sm:w-48" aria-label={f.label}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{f.allLabel ?? `All ${f.label.toLowerCase()}`}</SelectItem>
+                {options.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          );
+        })}
         {actions && <div className="flex gap-2 sm:ml-auto">{actions}</div>}
       </div>
 

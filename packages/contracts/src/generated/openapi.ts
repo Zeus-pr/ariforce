@@ -4337,6 +4337,12 @@ export interface components {
        * @default null
        */
       managerId: string | null;
+      /**
+       * Format: uuid
+       * @description Field force for a hierarchy role. A field person is placed in it. HR, distribution, and system admin ignore it.
+       * @example 0192f1d2-7c3a-7b4e-9a1f-2b3c4d5e6f70
+       */
+      divisionId?: string;
       series?: string | null;
       gender?: ('Male' | 'Female' | 'Other' | 'Prefer not to say') | null;
       salutation?: ('Mr' | 'Ms' | 'Mrs' | 'Dr') | null;

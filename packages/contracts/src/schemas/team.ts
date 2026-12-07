@@ -153,6 +153,10 @@ export const EmployeeCreate = z
     managerId: Id.nullable()
       .default(null)
       .meta({ description: 'Default = caller; must be the caller or in their subtree' }),
+    divisionId: Id.optional().meta({
+      description:
+        'Field force for a hierarchy role. A field person is placed in it. HR, distribution, and system admin ignore it.',
+    }),
   })
   .extend(EmployeeProfile.shape)
   .meta({ id: 'EmployeeCreate' });
