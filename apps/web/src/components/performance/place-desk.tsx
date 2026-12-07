@@ -763,12 +763,12 @@ export function PlaceDesk({
       const ach = (actual: number, target: number) =>
         target ? Math.round((actual / target) * 1000) / 10 : null;
       const moneyCols: ExportCol[] = [
-        { header: 'Primary', width: 16, align: 'right' },
-        { header: 'Primary target', width: 16, align: 'right' },
-        { header: 'Primary %', width: 12, align: 'right' },
-        { header: 'Secondary', width: 16, align: 'right' },
-        { header: 'Secondary target', width: 18, align: 'right' },
-        { header: 'Secondary %', width: 14, align: 'right' },
+        { header: 'Primary', width: 16, align: 'right', band: 'Primary' },
+        { header: 'Primary target', width: 16, align: 'right', band: 'Primary' },
+        { header: 'Primary %', width: 12, align: 'right', band: 'Primary' },
+        { header: 'Secondary', width: 16, align: 'right', band: 'Secondary' },
+        { header: 'Secondary target', width: 18, align: 'right', band: 'Secondary' },
+        { header: 'Secondary %', width: 14, align: 'right', band: 'Secondary' },
       ];
       const note = `${periodTitle(span, month)} · every headquarters you can see · ${root.name}`;
       const products = sales.data?.products ?? [];
@@ -814,10 +814,10 @@ export function PlaceDesk({
           title: 'Sales by headquarters',
           meta: [note, 'Achievement is actual divided by the target set for that headquarters.'],
           columns: [
-            { header: 'Headquarters', width: 28 },
+            { header: 'Headquarters', width: 28, band: 'Who' },
             ...moneyCols,
-            { header: 'Primary last year', width: 18, align: 'right' },
-            { header: 'Secondary last year', width: 20, align: 'right' },
+            { header: 'Primary last year', width: 18, align: 'right', band: 'Last year' },
+            { header: 'Secondary last year', width: 20, align: 'right', band: 'Last year' },
           ],
           rows: hqNow.map((row) => {
             const then = hqThen.get(row.name);
@@ -839,10 +839,10 @@ export function PlaceDesk({
           title: 'Sales by product',
           meta: [note],
           columns: [
-            { header: 'Product', width: 32 },
-            { header: 'Brand', width: 24 },
-            { header: 'Primary', width: 16, align: 'right' },
-            { header: 'Secondary', width: 16, align: 'right' },
+            { header: 'Product', width: 32, band: 'Who' },
+            { header: 'Brand', width: 24, band: 'Who' },
+            { header: 'Primary', width: 16, align: 'right', band: 'Primary' },
+            { header: 'Secondary', width: 16, align: 'right', band: 'Secondary' },
           ],
           rows: products.map((product) => [
             product.name,
@@ -856,11 +856,11 @@ export function PlaceDesk({
           title: 'Sales by brand',
           meta: [note],
           columns: [
-            { header: 'Brand', width: 28 },
-            { header: 'Primary', width: 16, align: 'right' },
-            { header: 'Secondary', width: 16, align: 'right' },
-            { header: 'Primary target', width: 16, align: 'right' },
-            { header: 'Secondary target', width: 18, align: 'right' },
+            { header: 'Brand', width: 28, band: 'Who' },
+            { header: 'Primary', width: 16, align: 'right', band: 'Primary' },
+            { header: 'Secondary', width: 16, align: 'right', band: 'Secondary' },
+            { header: 'Primary target', width: 16, align: 'right', band: 'Targets' },
+            { header: 'Secondary target', width: 18, align: 'right', band: 'Targets' },
           ],
           rows: [...brands.values()]
             .sort((a, b) => b.primary + b.secondary - (a.primary + a.secondary))
@@ -877,10 +877,10 @@ export function PlaceDesk({
           title: 'Sales by person',
           meta: [note, 'A vacant headquarters is listed as Vacant.'],
           columns: [
-            { header: 'Person', width: 28 },
-            { header: 'Headquarters', width: 36 },
-            { header: 'Primary', width: 16, align: 'right' },
-            { header: 'Secondary', width: 16, align: 'right' },
+            { header: 'Person', width: 28, band: 'Who' },
+            { header: 'Headquarters', width: 36, band: 'Who' },
+            { header: 'Primary', width: 16, align: 'right', band: 'Primary' },
+            { header: 'Secondary', width: 16, align: 'right', band: 'Secondary' },
           ],
           rows: (sales.data?.people ?? []).map((person) => [
             person.name,
