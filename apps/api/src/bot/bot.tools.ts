@@ -19,7 +19,6 @@ import { ExceptionsService } from '../exceptions/exceptions.service';
 import { BotRecords } from './bot.records';
 import {
   choosePlace,
-  hear,
   periodArg,
   priorSpan,
   briefing,
@@ -352,13 +351,21 @@ export class BotTools {
     const raw = (typeof args === 'object' && args ? args : {}) as Record<string, unknown>;
     const subject = String(raw.subject ?? 'team').trim();
     const focus = raw.focus === 'sales' || raw.focus === 'field' ? raw.focus : 'all';
-    const asked = String(raw.period ?? raw.month ?? 'this month');
-    const span = periodArg(asked, indiaToday());
+    const asked = raw.period ?? raw.month;
+    const span = periodArg(typeof asked === 'string' ? asked : 'this month', indiaToday());
+    if (typeof asked === 'string' && asked.trim() && !span.month && !span.from)
+      return {
+        model: {
+          error:
+            "Decide the period, then call again with only that: last month, this month, this quarter, last quarter, this year, or a month name. Do not pass the user's sentence.",
+        },
+        block: null,
+      };
     const who = await this.resolveSubject(p, subject);
     if ('error' in who) return who.error;
     const q = this.query(
       {
-        month: asked,
+        month: typeof asked === 'string' && asked.trim() ? asked : 'this month',
         rollup: who.rollup,
         userId: who.userId,
         territoryId: who.territoryId,
@@ -453,22 +460,26 @@ export class BotTools {
     | { error: ToolOutcome }
     | { rollup: 'team' | 'self' | 'byTerritory'; userId?: string; territoryId?: string }
   > {
-    const name = hear(subject);
+    const name = subject.trim().toLowerCase();
+    if (!name || /^(team|my team|the team|us|we)$/.test(name)) return { rollup: 'team' };
+    if (/^(me|my|myself|i)$/.test(name)) return { rollup: 'self' };
+    if (name.split(/\s+/).length > 3)
+      return {
+        error: {
+          model: {
+            error:
+              "Decide who it is about, then call again with only team, me, the person's name, or the place. Do not pass the user's sentence.",
+          },
+          block: null,
+        },
+      };
     const tree = await this.team.tree(p);
     const allowed = p.teamUserIds ? new Set(p.teamUserIds) : null;
     const people = [...tree.nodes, ...tree.unassigned].filter(
       (n) => !allowed || n.depth < 0 || allowed.has(n.id),
     );
-    const matched = people.filter((n) => {
-      const parts = n.name
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((part) => part.length > 2);
-      return n.name.toLowerCase().includes(name) || parts.some((part) => name.includes(part));
-    });
+    const matched = people.filter((n) => n.name.toLowerCase().includes(name));
     if (matched.length === 1) return { rollup: 'self', userId: matched[0]!.id };
-    if (!name || /\b(team|hum|hamara|we|us)\b/.test(name)) return { rollup: 'team' };
-    if (/^(me|my|myself|i)$/.test(name)) return { rollup: 'self' };
     if (matched.length > 1)
       return {
         error: asFacts(

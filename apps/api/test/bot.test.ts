@@ -81,9 +81,8 @@ describe('ARIBOT month', () => {
       to: '2026-09-30',
     });
     expect(periodArg('last month', '2026-11-22')).toEqual({ month: '2026-10' });
-    expect(periodArg('hw team did lst mnth', '2026-11-22')).toEqual({ month: '2026-10' });
-    expect(periodArg('octobr', '2026-11-22')).toEqual({ month: '2026-10' });
-    expect(periodArg('this qtr', '2026-11-22')).toEqual({ from: '2026-10-01', to: '2026-11-22' });
+    expect(periodArg('hw team did lst mnth', '2026-11-22')).toEqual({});
+    expect(periodArg('October', '2026-11-22')).toEqual({ month: '2026-10' });
     expect(priorSpan({ month: '2026-10' })).toEqual({ month: '2026-09' });
     expect(priorSpan({ from: '2026-10-01', to: '2026-12-31' })).toEqual({
       from: '2026-07-01',

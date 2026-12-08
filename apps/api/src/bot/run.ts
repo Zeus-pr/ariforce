@@ -73,37 +73,10 @@ const MONTHS = [
   'december',
 ];
 
-/** Typos and short forms. "lst mnth" and "lastmonth" are still last month. */
-export function hear(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, ' ')
-    .replace(/\b(lst|las|lastt)\b/g, 'last')
-    .replace(/\b(mnth|mont|mth)\b/g, 'month')
-    .replace(/\b(ths|dis|currnt|curent)\b/g, 'this')
-    .replace(/\b(qtr|quater|quart)\b/g, 'quarter')
-    .replace(/\b(prv|prev)\b/g, 'previous')
-    .replace(/\b(tm|teams)\b/g, 'team')
-    .replace(/lastmonth/g, 'last month')
-    .replace(/thismonth/g, 'this month')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function monthIndex(word: string): number {
-  if (word.length < 3) return -1;
-  return MONTHS.findIndex((name) => {
-    if (name.startsWith(word)) return true;
-    return (
-      word.length >= 4 && word.length <= name.length + 1 && word.slice(0, 3) === name.slice(0, 3)
-    );
-  });
-}
-
 /** YYYY-MM from a month name or "last month". A month after today is last year. */
 export function monthArg(value: unknown, today: string): string | undefined {
   if (typeof value !== 'string') return undefined;
-  const s = hear(value);
+  const s = value.trim().toLowerCase();
   if (!s) return undefined;
   const exact = s.match(/^(\d{4})-(\d{2})$/);
   if (exact) return `${exact[1]}-${exact[2]}`;
@@ -116,8 +89,8 @@ export function monthArg(value: unknown, today: string): string | undefined {
     return `${y}-${pad(m)}`;
   }
   const named = s.match(/^([a-z]+)\s*(\d{4})?$/);
-  if (!named) return undefined;
-  const idx = monthIndex(named[1]!);
+  if (!named || named[1]!.length < 3) return undefined;
+  const idx = MONTHS.findIndex((name) => name.startsWith(named[1]!));
   if (idx < 0) return undefined;
   const month = idx + 1;
   const y = named[2] ? Number(named[2]) : month > thisMonth ? year - 1 : year;
@@ -133,21 +106,30 @@ function monthEnd(year: number, month: number) {
   return `${year}-${pad(month)}-${pad(last)}`;
 }
 
-/** A month, a calendar quarter, or the financial year (April–March), to date when it includes today. */
+/**
+ * A period the model already decided. The whole value must be that decision.
+ * A sentence is not a period, so words from the question never select the rows.
+ */
 export function periodArg(
   value: unknown,
   today: string,
 ): { month?: string; from?: string; to?: string } {
-  const s = hear(typeof value === 'string' ? value : '');
+  const s = typeof value === 'string' ? value.trim().toLowerCase() : '';
   const year = Number(today.slice(0, 4));
   const thisMonth = Number(today.slice(5, 7));
-  const lastMonth = () => {
-    const m = thisMonth === 1 ? 12 : thisMonth - 1;
-    const y = thisMonth === 1 ? year - 1 : year;
-    return { month: `${y}-${pad(m)}` };
-  };
-  if (/\blast month\b|\bprevious month\b|\bprior month\b/.test(s)) return lastMonth();
-  if (/\blast quarter\b|\bprevious quarter\b/.test(s)) {
+  if (
+    !s ||
+    s === 'this month' ||
+    s === 'current month' ||
+    s === 'so far' ||
+    s === 'so far this month'
+  )
+    return { month: today.slice(0, 7) };
+  if (s === 'this quarter' || s === 'quarter' || s === 'so far this quarter') {
+    const startM = Math.floor((thisMonth - 1) / 3) * 3 + 1;
+    return { from: `${year}-${pad(startM)}-01`, to: today };
+  }
+  if (s === 'last quarter' || s === 'previous quarter') {
     const startM = Math.floor((thisMonth - 1) / 3) * 3 + 1;
     const endM = startM === 1 ? 12 : startM - 1;
     const endY = startM === 1 ? year - 1 : year;
@@ -155,21 +137,12 @@ export function periodArg(
     const qYear = endM <= 2 ? endY - 1 : endY;
     return { from: `${qYear}-${pad(qStart)}-01`, to: monthEnd(endY, endM) };
   }
-  if (/\bthis quarter\b|\bquarter\b|\bso far this quarter\b/.test(s)) {
-    const startM = Math.floor((thisMonth - 1) / 3) * 3 + 1;
-    return { from: `${year}-${pad(startM)}-01`, to: today };
-  }
-  if (/\bthis year\b|\bfinancial year\b|\bfy\b|\bso far this year\b/.test(s)) {
+  if (s === 'this year' || s === 'financial year' || s === 'fy' || s === 'so far this year') {
     const startYear = thisMonth >= 4 ? year : year - 1;
     return { from: `${startYear}-04-01`, to: today };
   }
-  if (!s || /\bthis month\b|\bcurrent month\b|\bso far\b/.test(s))
-    return { month: today.slice(0, 7) };
-  for (const word of s.split(' ')) {
-    const month = monthArg(word, today);
-    if (month) return { month };
-  }
-  return {};
+  const month = monthArg(s, today);
+  return month ? { month } : {};
 }
 
 const period = {
@@ -507,7 +480,7 @@ export async function runBot(input: {
   const messages: ChatMsg[] = [
     {
       role: 'system',
-      content: `${input.knowledge}\n\n${input.scopeLine}\n\nCall the one tool that holds the answer. scorecard for how the team, a person, or a place did in a month, quarter, or year — it already includes the previous period, so say the change. attention for what is waiting. kpi_report only when scorecard does not fit. product_kpis for products. list_team for who reports here. read_records only for a doctor, chemist, stockist, leave, expense, approval, or statement. The question may be misspelled, short, or mixed. Read the intent and call the tool with clean arguments. “hw team did lst mnth” is scorecard, subject team, period last month. Do not ask them to rewrite it. Earlier turns are this same chat: a follow-up such as “and last month?” keeps the same subject and changes only the period. When the tool returns a briefing, keep that layout: the period as a heading, one bullet per figure, then who is ahead and who is behind. You may add ahead or behind on a line. Do not merge the figures into one paragraph, and do not print a pipe table or an id. A how-to stays one short paragraph. A headquarters such as Suri is a place on kpi_report, not a person. If a tool says the record is outside the team or not on this account, say only that. Never invent a number or a name. Reply with only {"narrative":"..."}.`,
+      content: `${input.knowledge}\n\n${input.scopeLine}\n\nWork in three steps. First read the question and decide what they mean. The English may be wrong, short, or mixed. Do not ask them to rewrite it. Second, call one tool with only that decision, never with their sentence. scorecard subject is team, me, one person's name, or one place. scorecard period is last month, this month, this quarter, last quarter, this year, or a month name. attention is what is waiting. kpi_report only when scorecard does not fit. product_kpis for products. list_team for who reports here. read_records only for a doctor, chemist, stockist, leave, expense, approval, or statement. Earlier turns are this same chat. Third, write only from what the tool returned. When it returns a briefing, keep that layout: the period as a heading, one bullet per figure, then who is ahead and who is behind. You may add ahead or behind on a line. Do not merge the figures into one paragraph, and do not print a pipe table or an id. A how-to stays one short paragraph. A headquarters such as Suri is a place on kpi_report, not a person. If a tool says the record is outside the team or not on this account, say only that. Never invent a number or a name. Reply with only {"narrative":"..."}.`,
     },
     ...prior,
     { role: 'user', content: input.message },
