@@ -19,8 +19,10 @@ import { ExceptionsService } from '../exceptions/exceptions.service';
 import { BotRecords } from './bot.records';
 import {
   choosePlace,
+  hear,
   periodArg,
   priorSpan,
+  briefing,
   scoreLines,
   standouts,
   type ScoreRow,
@@ -380,17 +382,24 @@ export class BotTools {
       who.rollup === 'team'
         ? await this.peopleRows(p, { ...q.data, rollup: 'byUser', userId: undefined })
         : [];
+    const lines = scoreLines(
+      rows.slice(0, 1),
+      previous?.rows ?? null,
+      (kpi) => KPI_LABEL[kpi] ?? kpi,
+    );
+    const picked = [
+      standouts(people, 'coverage_pct', (kpi) => KPI_LABEL[kpi] ?? kpi),
+      standouts(people, 'secondary_sales_value', (kpi) => KPI_LABEL[kpi] ?? kpi),
+    ].filter((item) => item != null);
+    const text = briefing({
+      period: `${report.from} to ${report.to}`,
+      comparedWith: previous?.period ?? null,
+      lines,
+      standouts: picked,
+    });
     return {
       block: null,
-      model: {
-        period: `${report.from} to ${report.to}`,
-        comparedWith: previous?.period ?? null,
-        lines: scoreLines(rows.slice(0, 1), previous?.rows ?? null, (kpi) => KPI_LABEL[kpi] ?? kpi),
-        standouts: [
-          standouts(people, 'coverage_pct', (kpi) => KPI_LABEL[kpi] ?? kpi),
-          standouts(people, 'secondary_sales_value', (kpi) => KPI_LABEL[kpi] ?? kpi),
-        ].filter(Boolean),
-      },
+      model: { briefing: text },
     };
   }
 
@@ -444,16 +453,22 @@ export class BotTools {
     | { error: ToolOutcome }
     | { rollup: 'team' | 'self' | 'byTerritory'; userId?: string; territoryId?: string }
   > {
-    const name = subject.toLowerCase();
-    if (!name || /^(team|my team|the team|us|we)$/.test(name)) return { rollup: 'team' };
-    if (/^(me|my|myself|i)$/.test(name)) return { rollup: 'self' };
+    const name = hear(subject);
     const tree = await this.team.tree(p);
     const allowed = p.teamUserIds ? new Set(p.teamUserIds) : null;
     const people = [...tree.nodes, ...tree.unassigned].filter(
       (n) => !allowed || n.depth < 0 || allowed.has(n.id),
     );
-    const matched = people.filter((n) => n.name.toLowerCase().includes(name));
+    const matched = people.filter((n) => {
+      const parts = n.name
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((part) => part.length > 2);
+      return n.name.toLowerCase().includes(name) || parts.some((part) => name.includes(part));
+    });
     if (matched.length === 1) return { rollup: 'self', userId: matched[0]!.id };
+    if (!name || /\b(team|hum|hamara|we|us)\b/.test(name)) return { rollup: 'team' };
+    if (/^(me|my|myself|i)$/.test(name)) return { rollup: 'self' };
     if (matched.length > 1)
       return {
         error: asFacts(
@@ -494,18 +509,35 @@ export class BotTools {
         })),
       )
       .catch(() => []);
+    const waiting = {
+      approvalsWaiting: home.approvals.total,
+      dcrToReview: home.dcrReview?.pending ?? 0,
+      exceptionsOpen: home.exceptions.team?.open ?? home.exceptions.mine.open,
+      exceptionsHigh: home.exceptions.team?.high ?? home.exceptions.mine.high,
+      yourDraftDcrs: home.myDcr.draftsOpen,
+      yourRejectedDcrs: home.myDcr.rejectedOpen,
+      yourPendingRequests: home.myRequests.pending,
+    };
+    const bullets = [
+      `- Approvals waiting on you: ${waiting.approvalsWaiting}`,
+      `- DCRs to review: ${waiting.dcrToReview}`,
+      `- Open exceptions: ${waiting.exceptionsOpen} (${waiting.exceptionsHigh} high)`,
+      `- Your draft DCRs: ${waiting.yourDraftDcrs}`,
+      `- Your rejected DCRs: ${waiting.yourRejectedDcrs}`,
+      `- Your requests still pending: ${waiting.yourPendingRequests}`,
+    ];
+    const ruleLines = rules
+      .filter((rule) => rule.open > 0)
+      .map((rule) => `- ${rule.rule}: ${rule.open} open (${rule.severity})`);
     return {
       block: null,
       model: {
-        approvalsWaiting: home.approvals.total,
+        briefing: [
+          '**Waiting**',
+          ...bullets,
+          ...(ruleLines.length ? ['', '**Exceptions**', ...ruleLines] : []),
+        ].join('\n'),
         approvalsByType: home.approvals.byType,
-        dcrToReview: home.dcrReview?.pending ?? 0,
-        exceptionsOpen: home.exceptions.team?.open ?? home.exceptions.mine.open,
-        exceptionsHigh: home.exceptions.team?.high ?? home.exceptions.mine.high,
-        yourDraftDcrs: home.myDcr.draftsOpen,
-        yourRejectedDcrs: home.myDcr.rejectedOpen,
-        yourPendingRequests: home.myRequests.pending,
-        exceptionRules: rules,
       },
     };
   }

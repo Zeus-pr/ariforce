@@ -73,29 +73,55 @@ const MONTHS = [
   'december',
 ];
 
+/** Typos and short forms. "lst mnth" and "lastmonth" are still last month. */
+export function hear(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/\b(lst|las|lastt)\b/g, 'last')
+    .replace(/\b(mnth|mont|mth)\b/g, 'month')
+    .replace(/\b(ths|dis|currnt|curent)\b/g, 'this')
+    .replace(/\b(qtr|quater|quart)\b/g, 'quarter')
+    .replace(/\b(prv|prev)\b/g, 'previous')
+    .replace(/\b(tm|teams)\b/g, 'team')
+    .replace(/lastmonth/g, 'last month')
+    .replace(/thismonth/g, 'this month')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function monthIndex(word: string): number {
+  if (word.length < 3) return -1;
+  return MONTHS.findIndex((name) => {
+    if (name.startsWith(word)) return true;
+    return (
+      word.length >= 4 && word.length <= name.length + 1 && word.slice(0, 3) === name.slice(0, 3)
+    );
+  });
+}
+
 /** YYYY-MM from a month name or "last month". A month after today is last year. */
 export function monthArg(value: unknown, today: string): string | undefined {
   if (typeof value !== 'string') return undefined;
-  const s = value.trim().toLowerCase();
+  const s = hear(value);
   if (!s) return undefined;
   const exact = s.match(/^(\d{4})-(\d{2})$/);
   if (exact) return `${exact[1]}-${exact[2]}`;
   const year = Number(today.slice(0, 4));
   const thisMonth = Number(today.slice(5, 7));
-  if (s === 'this month' || s === 'current month')
-    return `${year}-${String(thisMonth).padStart(2, '0')}`;
+  if (s === 'this month' || s === 'current month') return `${year}-${pad(thisMonth)}`;
   if (s === 'last month' || s === 'previous month' || s === 'prior month') {
     const m = thisMonth === 1 ? 12 : thisMonth - 1;
     const y = thisMonth === 1 ? year - 1 : year;
-    return `${y}-${String(m).padStart(2, '0')}`;
+    return `${y}-${pad(m)}`;
   }
   const named = s.match(/^([a-z]+)\s*(\d{4})?$/);
   if (!named) return undefined;
-  const idx = MONTHS.findIndex((name) => name.startsWith(named[1]!));
-  if (idx < 0 || named[1]!.length < 3) return undefined;
+  const idx = monthIndex(named[1]!);
+  if (idx < 0) return undefined;
   const month = idx + 1;
   const y = named[2] ? Number(named[2]) : month > thisMonth ? year - 1 : year;
-  return `${y}-${String(month).padStart(2, '0')}`;
+  return `${y}-${pad(month)}`;
 }
 
 function pad(n: number) {
@@ -112,22 +138,16 @@ export function periodArg(
   value: unknown,
   today: string,
 ): { month?: string; from?: string; to?: string } {
-  const s = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  const s = hear(typeof value === 'string' ? value : '');
   const year = Number(today.slice(0, 4));
   const thisMonth = Number(today.slice(5, 7));
-  if (
-    !s ||
-    s === 'this month' ||
-    s === 'current month' ||
-    s === 'so far' ||
-    s === 'so far this month'
-  )
-    return { month: today.slice(0, 7) };
-  if (s === 'this quarter' || s === 'quarter' || s === 'so far this quarter') {
-    const startM = Math.floor((thisMonth - 1) / 3) * 3 + 1;
-    return { from: `${year}-${pad(startM)}-01`, to: today };
-  }
-  if (s === 'last quarter' || s === 'previous quarter') {
+  const lastMonth = () => {
+    const m = thisMonth === 1 ? 12 : thisMonth - 1;
+    const y = thisMonth === 1 ? year - 1 : year;
+    return { month: `${y}-${pad(m)}` };
+  };
+  if (/\blast month\b|\bprevious month\b|\bprior month\b/.test(s)) return lastMonth();
+  if (/\blast quarter\b|\bprevious quarter\b/.test(s)) {
     const startM = Math.floor((thisMonth - 1) / 3) * 3 + 1;
     const endM = startM === 1 ? 12 : startM - 1;
     const endY = startM === 1 ? year - 1 : year;
@@ -135,12 +155,21 @@ export function periodArg(
     const qYear = endM <= 2 ? endY - 1 : endY;
     return { from: `${qYear}-${pad(qStart)}-01`, to: monthEnd(endY, endM) };
   }
-  if (s === 'this year' || s === 'financial year' || s === 'fy' || s === 'so far this year') {
+  if (/\bthis quarter\b|\bquarter\b|\bso far this quarter\b/.test(s)) {
+    const startM = Math.floor((thisMonth - 1) / 3) * 3 + 1;
+    return { from: `${year}-${pad(startM)}-01`, to: today };
+  }
+  if (/\bthis year\b|\bfinancial year\b|\bfy\b|\bso far this year\b/.test(s)) {
     const startYear = thisMonth >= 4 ? year : year - 1;
     return { from: `${startYear}-04-01`, to: today };
   }
-  const month = monthArg(value, today);
-  return month ? { month } : {};
+  if (!s || /\bthis month\b|\bcurrent month\b|\bso far\b/.test(s))
+    return { month: today.slice(0, 7) };
+  for (const word of s.split(' ')) {
+    const month = monthArg(word, today);
+    if (month) return { month };
+  }
+  return {};
 }
 
 const period = {
@@ -320,35 +349,67 @@ function figureOf(value: number | null, unit: string): string | null {
   return unit === 'percent' ? `${value}%` : String(value);
 }
 
-/** One person's or the team's figures, with the previous period's change written out as a number. */
+/** One line per figure, with the target and the move versus the previous period. */
 export function scoreLines(
   rows: ScoreRow[],
   previous: ScoreRow[] | null,
   label: (kpi: string) => string,
-): { who: string; said: string }[] {
+): { who: string; figures: string[] }[] {
   const prior = new Map((previous ?? []).map((row) => [row.label, row]));
   return rows.slice(0, 8).map((row) => {
     const before = prior.get(row.label);
-    const said = row.metrics
-      .map((metric) => {
-        const name = label(metric.kpi);
-        const now = figureOf(metric.value, metric.unit);
-        if (!now) return `${name} is not in AriForce for this period`;
-        const parts = [now];
-        if (metric.numerator != null && metric.denominator != null)
-          parts.push(`${metric.numerator} of ${metric.denominator}`);
-        if (metric.target != null) parts.push(`target ${figureOf(metric.target, metric.unit)}`);
-        let text = `${name} ${parts.join(', ')}`;
-        const prev = before?.metrics.find((item) => item.kpi === metric.kpi);
-        if (prev?.value != null && metric.value != null) {
-          const change = Math.round((metric.value - prev.value) * 10) / 10;
-          text += `; previous ${figureOf(prev.value, prev.unit)}; change ${change}`;
-        }
-        return text;
-      })
-      .join('. ');
-    return { who: row.label, said };
+    const figures = row.metrics.map((metric) => {
+      const name = label(metric.kpi);
+      const now = figureOf(metric.value, metric.unit);
+      if (!now) return `${name} is not in AriForce for this period`;
+      const parts = [now];
+      if (metric.numerator != null && metric.denominator != null)
+        parts.push(`${metric.numerator} of ${metric.denominator}`);
+      if (metric.target != null) parts.push(`target ${figureOf(metric.target, metric.unit)}`);
+      let text = `${name}: ${parts.join(', ')}`;
+      if (metric.target != null && metric.value != null)
+        text += metric.value >= metric.target ? '. Ahead of target' : '. Behind target';
+      const prev = before?.metrics.find((item) => item.kpi === metric.kpi);
+      if (prev?.value != null && metric.value != null) {
+        const change = Math.round((metric.value - prev.value) * 10) / 10;
+        const from = figureOf(prev.value, prev.unit);
+        if (change === 0) text += `; unchanged from ${from}`;
+        else text += `; ${change < 0 ? 'down' : 'up'} ${Math.abs(change)} from ${from}`;
+      }
+      return text;
+    });
+    return { who: row.label, figures };
   });
+}
+
+/** The layout a person can scan: period, one bullet per figure, then who stands out. */
+export function briefing(input: {
+  period: string;
+  comparedWith: string | null;
+  lines: { who: string; figures: string[] }[];
+  standouts: { measure: string; ahead: string[]; behind: string[] }[];
+}): string {
+  const head = input.comparedWith
+    ? `**${input.period}**\nCompared with ${input.comparedWith}.`
+    : `**${input.period}**`;
+  const blocks = input.lines.map(
+    (line) => `**${line.who}**\n${line.figures.map((figure) => `- ${figure}`).join('\n')}`,
+  );
+  const people = input.standouts
+    .filter((item) => item.ahead.length > 0)
+    .map(
+      (item) =>
+        `**${item.measure}**\nAhead: ${item.ahead.join(', ')}.\nBehind: ${item.behind.join(', ')}.`,
+    );
+  return [head, ...blocks, ...people].join('\n\n');
+}
+
+/** A collapsed paragraph is replaced by the briefing the tool already laid out. */
+export function keepLayout(narrative: string, laidOut: string | null): string {
+  if (!laidOut) return narrative;
+  const lines = narrative.split('\n').filter((line) => line.trim());
+  if (lines.length >= 3 && narrative.includes('- ')) return narrative;
+  return laidOut;
 }
 
 /** Highest and lowest people on one measure. The team total is not a person. */
@@ -446,7 +507,7 @@ export async function runBot(input: {
   const messages: ChatMsg[] = [
     {
       role: 'system',
-      content: `${input.knowledge}\n\n${input.scopeLine}\n\nCall the one tool that holds the answer. scorecard for how the team, a person, or a place did in a month, quarter, or year — it already includes the previous period, so say the change. attention for what is waiting. kpi_report only when scorecard does not fit. product_kpis for products. list_team for who reports here. read_records only for a doctor, chemist, stockist, leave, expense, approval, or statement. Earlier turns are this same chat: a follow-up such as “and last month?” keeps the same subject and changes only the period. Answer in sentences. The narrative is prose only — never a markdown table, never an id, never every row. When a target is present, say the actual, the target, and whether it is ahead or behind. If many people matter, say the pattern and name only the few that stand out. A headquarters such as Suri is a place on kpi_report, not a person. If a tool says the record is outside the team or not on this account, say only that. Never invent a number or a name. Reply with only {"narrative":"..."}.`,
+      content: `${input.knowledge}\n\n${input.scopeLine}\n\nCall the one tool that holds the answer. scorecard for how the team, a person, or a place did in a month, quarter, or year — it already includes the previous period, so say the change. attention for what is waiting. kpi_report only when scorecard does not fit. product_kpis for products. list_team for who reports here. read_records only for a doctor, chemist, stockist, leave, expense, approval, or statement. The question may be misspelled, short, or mixed. Read the intent and call the tool with clean arguments. “hw team did lst mnth” is scorecard, subject team, period last month. Do not ask them to rewrite it. Earlier turns are this same chat: a follow-up such as “and last month?” keeps the same subject and changes only the period. When the tool returns a briefing, keep that layout: the period as a heading, one bullet per figure, then who is ahead and who is behind. You may add ahead or behind on a line. Do not merge the figures into one paragraph, and do not print a pipe table or an id. A how-to stays one short paragraph. A headquarters such as Suri is a place on kpi_report, not a person. If a tool says the record is outside the team or not on this account, say only that. Never invent a number or a name. Reply with only {"narrative":"..."}.`,
     },
     ...prior,
     { role: 'user', content: input.message },
@@ -454,6 +515,7 @@ export async function runBot(input: {
   const blocks: BotTable[] = [];
   const toolNames: string[] = [];
   const allowed: string[] = [input.knowledge];
+  let laidOut: string | null = null;
 
   let reply = await input.complete(messages, input.specs);
   for (let round = 0; round < ROUNDS && reply.tool_calls?.length; round += 1) {
@@ -467,6 +529,10 @@ export async function runBot(input: {
         args = {};
       }
       const outcome = await input.call(call.function.name, args);
+      if (outcome.model && typeof outcome.model === 'object' && 'briefing' in outcome.model) {
+        const text = (outcome.model as { briefing?: unknown }).briefing;
+        if (typeof text === 'string') laidOut = text;
+      }
       const body = JSON.stringify(outcome.model).slice(0, 8_000);
       allowed.push(body);
       messages.push({ role: 'tool', tool_call_id: call.id, content: body });
@@ -480,7 +546,7 @@ export async function runBot(input: {
   }
 
   const guarded = guardNarrative(
-    proseOnly(scrubIds(narrativeFrom(reply.content))),
+    keepLayout(proseOnly(scrubIds(narrativeFrom(reply.content))), laidOut),
     allowed.join('\n'),
     blocks.length > 0,
   );

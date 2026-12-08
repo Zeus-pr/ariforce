@@ -7,6 +7,8 @@ import {
   proseOnly,
   scrubIds,
   monthArg,
+  briefing,
+  keepLayout,
   numberIsAllowed,
   periodArg,
   priorSpan,
@@ -79,6 +81,9 @@ describe('ARIBOT month', () => {
       to: '2026-09-30',
     });
     expect(periodArg('last month', '2026-11-22')).toEqual({ month: '2026-10' });
+    expect(periodArg('hw team did lst mnth', '2026-11-22')).toEqual({ month: '2026-10' });
+    expect(periodArg('octobr', '2026-11-22')).toEqual({ month: '2026-10' });
+    expect(periodArg('this qtr', '2026-11-22')).toEqual({ from: '2026-10-01', to: '2026-11-22' });
     expect(priorSpan({ month: '2026-10' })).toEqual({ month: '2026-09' });
     expect(priorSpan({ from: '2026-10-01', to: '2026-12-31' })).toEqual({
       from: '2026-07-01',
@@ -122,9 +127,18 @@ describe('ARIBOT scorecard', () => {
       ],
       () => 'Coverage',
     );
-    expect(lines[0]?.said).toContain('Coverage 18.4%, 54 of 294');
-    expect(lines[0]?.said).toContain('previous 21%');
-    expect(lines[0]?.said).toContain('change -2.6');
+    const said = lines[0]?.figures.join('\n') ?? '';
+    expect(said).toContain('Coverage: 18.4%, 54 of 294');
+    expect(said).toContain('down 2.6 from 21%');
+    const laid = briefing({
+      period: '2026-10-01 to 2026-10-31',
+      comparedWith: '2026-09-01 to 2026-09-30',
+      lines,
+      standouts: [],
+    });
+    expect(laid.startsWith('**2026-10-01 to 2026-10-31**')).toBe(true);
+    expect(laid).toContain('\n- Coverage:');
+    expect(keepLayout('Coverage was 18.4%, down 2.6.', laid)).toBe(laid);
     const allowed = new Set(['18.4', '54', '294', '21', '-2.6']);
     expect(numberIsAllowed('-2.6', allowed)).toBe(true);
     expect(numberIsAllowed('2.6', allowed)).toBe(true);
