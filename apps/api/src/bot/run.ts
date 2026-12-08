@@ -147,7 +147,7 @@ const period = {
   month: {
     type: 'string',
     description:
-      'this month, this quarter, last quarter, this year (April–March), a month name, or YYYY-MM. Omit for the current month.',
+      'last month, this month, this quarter, last quarter, this year (April–March), a month name, or YYYY-MM. Omit for the current month.',
   },
   userId: { type: 'string', description: 'Id from list_team. Omit for the asker.' },
 };
@@ -157,6 +157,33 @@ export function toolSpecs(director: boolean): ToolSpec[] {
     ? ['self', 'team', 'byUser', 'byTerritory', 'company']
     : ['self', 'team', 'byUser', 'byTerritory'];
   return [
+    {
+      name: 'scorecard',
+      description:
+        'How a team, a person, or a headquarters did. Use this for “how did we do”, last month, this month, a quarter, or a year. Returns each figure, its target, how many of how many, and the change versus the previous period. subject is team, me, a person’s name, or a place such as Suri.',
+      parameters: {
+        type: 'object',
+        properties: {
+          subject: {
+            type: 'string',
+            description: 'team, me, a person on the line, or a headquarters name',
+          },
+          period: period.month,
+          focus: {
+            type: 'string',
+            enum: ['all', 'field', 'sales'],
+            description: 'all unless they asked only about sales or only about field work',
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: 'attention',
+      description:
+        'What is waiting: approvals to decide, open exceptions, DCRs to review, and the asker’s own drafts. Use for “what needs attention” or “what is pending”.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
     {
       name: 'list_team',
       description:
@@ -231,6 +258,122 @@ export function toolSpecs(director: boolean): ToolSpec[] {
   ];
 }
 
+/** A change, a sum, or a percent of two figures the tools already returned. */
+export function numberIsAllowed(cited: string, allowed: Set<string>): boolean {
+  if (allowed.has(cited)) return true;
+  const value = Number(cited);
+  if (!Number.isFinite(value)) return false;
+  const nums = [...allowed].map(Number).filter((n) => Number.isFinite(n));
+  const near = (n: number) => Math.abs(n - value) <= 0.05;
+  for (let i = 0; i < nums.length; i += 1) {
+    for (let j = 0; j < nums.length; j += 1) {
+      if (i === j) continue;
+      const a = nums[i]!;
+      const b = nums[j]!;
+      if (near(a - b) || near(a + b)) return true;
+      if (b !== 0 && (near((a / b) * 100) || near(a / b))) return true;
+    }
+  }
+  return false;
+}
+
+export interface ScoreMetric {
+  kpi: string;
+  value: number | null;
+  target: number | null;
+  numerator: number | null;
+  denominator: number | null;
+  unit: string;
+}
+
+export interface ScoreRow {
+  label: string;
+  metrics: ScoreMetric[];
+}
+
+/** The month before a YYYY-MM, or the same-length stretch before a from/to range. */
+export function priorSpan(span: { month?: string; from?: string; to?: string }): {
+  month?: string;
+  from?: string;
+  to?: string;
+} | null {
+  if (span.month && /^\d{4}-\d{2}$/.test(span.month)) {
+    const year = Number(span.month.slice(0, 4));
+    const month = Number(span.month.slice(5, 7));
+    const prevMonth = month === 1 ? 12 : month - 1;
+    const prevYear = month === 1 ? year - 1 : year;
+    return { month: `${prevYear}-${pad(prevMonth)}` };
+  }
+  if (!span.from || !span.to) return null;
+  const start = Date.parse(`${span.from}T00:00:00Z`);
+  const end = Date.parse(`${span.to}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  const days = Math.round((end - start) / 86_400_000) + 1;
+  const prevEnd = new Date(start - 86_400_000);
+  const prevStart = new Date(prevEnd.getTime() - (days - 1) * 86_400_000);
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  return { from: iso(prevStart), to: iso(prevEnd) };
+}
+
+function figureOf(value: number | null, unit: string): string | null {
+  if (value === null) return null;
+  return unit === 'percent' ? `${value}%` : String(value);
+}
+
+/** One person's or the team's figures, with the previous period's change written out as a number. */
+export function scoreLines(
+  rows: ScoreRow[],
+  previous: ScoreRow[] | null,
+  label: (kpi: string) => string,
+): { who: string; said: string }[] {
+  const prior = new Map((previous ?? []).map((row) => [row.label, row]));
+  return rows.slice(0, 8).map((row) => {
+    const before = prior.get(row.label);
+    const said = row.metrics
+      .map((metric) => {
+        const name = label(metric.kpi);
+        const now = figureOf(metric.value, metric.unit);
+        if (!now) return `${name} is not in AriForce for this period`;
+        const parts = [now];
+        if (metric.numerator != null && metric.denominator != null)
+          parts.push(`${metric.numerator} of ${metric.denominator}`);
+        if (metric.target != null) parts.push(`target ${figureOf(metric.target, metric.unit)}`);
+        let text = `${name} ${parts.join(', ')}`;
+        const prev = before?.metrics.find((item) => item.kpi === metric.kpi);
+        if (prev?.value != null && metric.value != null) {
+          const change = Math.round((metric.value - prev.value) * 10) / 10;
+          text += `; previous ${figureOf(prev.value, prev.unit)}; change ${change}`;
+        }
+        return text;
+      })
+      .join('. ');
+    return { who: row.label, said };
+  });
+}
+
+/** Highest and lowest people on one measure. The team total is not a person. */
+export function standouts(
+  rows: ScoreRow[],
+  kpi: string,
+  label: (key: string) => string,
+): { measure: string; ahead: string[]; behind: string[] } | null {
+  const ranked = rows
+    .map((row) => ({
+      label: row.label,
+      value: row.metrics.find((m) => m.kpi === kpi)?.value ?? null,
+    }))
+    .filter((row): row is { label: string; value: number } => row.value != null);
+  if (ranked.length < 4) return null;
+  const byValue = [...ranked].sort((a, b) => b.value - a.value);
+  const name = label(kpi);
+  const phrase = (row: { label: string; value: number }) => `${row.label} ${row.value}`;
+  return {
+    measure: name,
+    ahead: byValue.slice(0, 3).map(phrase),
+    behind: byValue.slice(-3).reverse().map(phrase),
+  };
+}
+
 /** Drops a narrative that cites a number no tool and no knowledge text returned. */
 export function guardNarrative(
   narrative: string,
@@ -238,7 +381,7 @@ export function guardNarrative(
   hasBlock: boolean,
 ): { narrative: string; refused: boolean } {
   const allowed = new Set(allowedText.match(NUM) ?? []);
-  const bad = (narrative.match(NUM) ?? []).filter((n) => !allowed.has(n));
+  const bad = (narrative.match(NUM) ?? []).filter((n) => !numberIsAllowed(n, allowed));
   const email = narrative.match(/[^\s@]+@[^\s@]+\.[^\s@]+/g) ?? [];
   if (email.some((address) => !allowedText.includes(address)))
     return { narrative: 'I can’t answer that from AriForce.', refused: true };
@@ -303,7 +446,7 @@ export async function runBot(input: {
   const messages: ChatMsg[] = [
     {
       role: 'system',
-      content: `${input.knowledge}\n\n${input.scopeLine}\n\nCall the one tool that holds the answer. kpi_report for coverage, calls, DCR, tour plans, POB, and sales. product_kpis for products. list_team for who reports here. read_records only for a doctor, chemist, stockist, leave, expense, approval, or statement. Earlier turns are this same chat: a follow-up such as “and last month?” keeps the same subject and changes only the period. Answer in sentences. The narrative is prose only — never a markdown table, never an id, never every row. When a target is present, say the actual, the target, and whether it is ahead or behind. If many people matter, say the pattern and name only the few that stand out. A headquarters such as Suri is a place on kpi_report, not a person. If a tool says the record is outside the team or not on this account, say only that. Never invent a number or a name. Reply with only {"narrative":"..."}.`,
+      content: `${input.knowledge}\n\n${input.scopeLine}\n\nCall the one tool that holds the answer. scorecard for how the team, a person, or a place did in a month, quarter, or year — it already includes the previous period, so say the change. attention for what is waiting. kpi_report only when scorecard does not fit. product_kpis for products. list_team for who reports here. read_records only for a doctor, chemist, stockist, leave, expense, approval, or statement. Earlier turns are this same chat: a follow-up such as “and last month?” keeps the same subject and changes only the period. Answer in sentences. The narrative is prose only — never a markdown table, never an id, never every row. When a target is present, say the actual, the target, and whether it is ahead or behind. If many people matter, say the pattern and name only the few that stand out. A headquarters such as Suri is a place on kpi_report, not a person. If a tool says the record is outside the team or not on this account, say only that. Never invent a number or a name. Reply with only {"narrative":"..."}.`,
     },
     ...prior,
     { role: 'user', content: input.message },

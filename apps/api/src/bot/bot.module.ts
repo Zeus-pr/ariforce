@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DcrModule } from '../dcr/dcr.module';
+import { HomeModule } from '../home/home.module';
 import { ExceptionsModule } from '../exceptions/exceptions.module';
 import { ExpensesModule } from '../expenses/expenses.module';
 import { KpisModule } from '../kpis/kpis.module';
@@ -25,6 +26,7 @@ import { BotTools } from './bot.tools';
     ExpensesModule,
     StockStatementsModule,
     ExceptionsModule,
+    HomeModule,
     SfcModule,
   ],
   controllers: [BotController],

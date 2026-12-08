@@ -7,8 +7,11 @@ import {
   proseOnly,
   scrubIds,
   monthArg,
+  numberIsAllowed,
   periodArg,
+  priorSpan,
   runBot,
+  scoreLines,
   toolSpecs,
 } from '../src/bot/run';
 
@@ -75,6 +78,57 @@ describe('ARIBOT month', () => {
       from: '2026-07-01',
       to: '2026-09-30',
     });
+    expect(periodArg('last month', '2026-11-22')).toEqual({ month: '2026-10' });
+    expect(priorSpan({ month: '2026-10' })).toEqual({ month: '2026-09' });
+    expect(priorSpan({ from: '2026-10-01', to: '2026-12-31' })).toEqual({
+      from: '2026-07-01',
+      to: '2026-09-30',
+    });
+  });
+});
+
+describe('ARIBOT scorecard', () => {
+  it('says the change versus the previous period and allows that number', () => {
+    const lines = scoreLines(
+      [
+        {
+          label: 'Team',
+          metrics: [
+            {
+              kpi: 'coverage_pct',
+              value: 18.4,
+              target: null,
+              numerator: 54,
+              denominator: 294,
+              unit: 'percent',
+            },
+          ],
+        },
+      ],
+      [
+        {
+          label: 'Team',
+          metrics: [
+            {
+              kpi: 'coverage_pct',
+              value: 21,
+              target: null,
+              numerator: null,
+              denominator: null,
+              unit: 'percent',
+            },
+          ],
+        },
+      ],
+      () => 'Coverage',
+    );
+    expect(lines[0]?.said).toContain('Coverage 18.4%, 54 of 294');
+    expect(lines[0]?.said).toContain('previous 21%');
+    expect(lines[0]?.said).toContain('change -2.6');
+    const allowed = new Set(['18.4', '54', '294', '21', '-2.6']);
+    expect(numberIsAllowed('-2.6', allowed)).toBe(true);
+    expect(numberIsAllowed('2.6', allowed)).toBe(true);
+    expect(numberIsAllowed('99', allowed)).toBe(false);
   });
 });
 
