@@ -28,6 +28,10 @@ export const StockStatementLine = z
     pts: z.number().nullable(),
     openingQty: qty.nullable(),
     openingLocked: z.boolean(),
+    /** Closing of the previous approved month, when that month exists. */
+    priorClosing: z.number().int().nullable(),
+    /** This opening no longer matches the previous approved closing. */
+    openingBreak: z.boolean(),
     purchaseQty: qty,
     freeQty: qty,
     secondaryQty: qty,
@@ -118,6 +122,8 @@ export const StockStatementSave = z
   .object({
     version: z.number().int().positive(),
     lines: z.array(StockStatementLineInput).min(1).max(2000),
+    /** Required when the distribution head corrects an approved month. */
+    reason: z.string().trim().min(1).max(500).optional(),
   })
   .meta({ id: 'StockStatementSave' });
 

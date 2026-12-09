@@ -27150,6 +27150,11 @@
             "items": {
               "$ref": "#/components/schemas/StockStatementLineInput"
             }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         },
         "required": [
@@ -38803,7 +38808,8 @@
           "stock_statement.unlock",
           "stock_statement.submitted",
           "stock_statement.approved",
-          "stock_statement.rejected"
+          "stock_statement.rejected",
+          "stock_statement.overridden"
         ]
       },
       "UnreadCount": {
@@ -44405,6 +44411,21 @@
           "openingLocked": {
             "type": "boolean"
           },
+          "priorClosing": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openingBreak": {
+            "type": "boolean"
+          },
           "purchaseQty": {
             "type": "integer",
             "minimum": 0,
@@ -44481,6 +44502,8 @@
           "pts",
           "openingQty",
           "openingLocked",
+          "priorClosing",
+          "openingBreak",
           "purchaseQty",
           "freeQty",
           "secondaryQty",

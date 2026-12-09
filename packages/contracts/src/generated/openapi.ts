@@ -5057,6 +5057,7 @@ export interface components {
     StockStatementSave: {
       version: number;
       lines: components['schemas']['StockStatementLineInput'][];
+      reason?: string;
     };
     StockStatementLineInput: {
       /**
@@ -8447,7 +8448,8 @@ export interface components {
       | 'stock_statement.unlock'
       | 'stock_statement.submitted'
       | 'stock_statement.approved'
-      | 'stock_statement.rejected';
+      | 'stock_statement.rejected'
+      | 'stock_statement.overridden';
     UnreadCount: {
       count: number;
     };
@@ -10051,6 +10053,8 @@ export interface components {
       pts: number | null;
       openingQty: number | null;
       openingLocked: boolean;
+      priorClosing: number | null;
+      openingBreak: boolean;
       purchaseQty: number;
       freeQty: number;
       secondaryQty: number;

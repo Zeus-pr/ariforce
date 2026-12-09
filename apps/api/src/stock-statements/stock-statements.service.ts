@@ -102,7 +102,7 @@ export class StockStatementsService implements OnModuleInit {
             decisionComment: comment,
           })
           .where(eq(stockStatements.id, row.id));
-        if (approved) await this.applyClosingToNext(tx, row);
+        if (approved) await this.applyClosingToNext(tx, p, row);
         const stockist = await this.stockistName(tx, row.stockistId);
         await this.notifications.notify(tx, p, {
           type: approved ? 'stock_statement.approved' : 'stock_statement.rejected',
@@ -532,16 +532,67 @@ export class StockStatementsService implements OnModuleInit {
     });
   }
 
-  save(p: Principal, id: string, version: number, inputs: StockStatementLineInput[]) {
+  save(
+    p: Principal,
+    id: string,
+    version: number,
+    inputs: StockStatementLineInput[],
+    reason?: string,
+  ) {
     this.blockAdmin(p);
     return this.tenant.run(p, async (tx) => {
       const row = await this.editable(tx, p, id, version);
+      const head = p.roles.includes('distribution_head');
       const catalog = await this.catalog(tx, row.id);
       const byId = new Map(catalog.map((c) => [c.productId, c]));
+      if (head) {
+        const why = reason?.trim() ?? '';
+        if (!why)
+          throw err(422, 'VALIDATION', 'Give a reason for the correction', { field: 'reason' });
+        const negative = inputs.flatMap((input) => {
+          const known = byId.get(input.productId);
+          if (!known) return [];
+          const figured = figureLine({
+            openingQty: input.openingQty ?? 0,
+            purchaseQty: input.purchaseQty,
+            freeQty: input.freeQty,
+            secondaryQty: input.secondaryQty,
+            frsQty: input.frsQty,
+            pts: known.pts,
+          });
+          return (figured.closingQty ?? 0) < 0 ? [known.name] : [];
+        });
+        if (negative.length)
+          throw err(422, 'CLOSING_NEGATIVE', 'Closing cannot be negative', {
+            products: negative.slice(0, 20),
+          });
+      }
+      const before = inputs.flatMap((input) => {
+        const known = byId.get(input.productId);
+        if (!known) return [];
+        return [
+          {
+            productId: known.productId,
+            name: known.name,
+            openingQty: known.openingQty,
+            purchaseQty: known.purchaseQty,
+            freeQty: known.freeQty,
+            secondaryQty: known.secondaryQty,
+            frsQty: known.frsQty,
+            closingQty: known.closingQty,
+          },
+        ];
+      });
       for (const input of inputs) {
         const known = byId.get(input.productId);
         if (!known) throw err(422, 'PRODUCT_NOT_ON_SHEET', 'That product is not on this sheet');
-        const openingQty = known.openingLocked ? known.openingQty : input.openingQty;
+        const openingQty = head
+          ? (input.openingQty ?? 0)
+          : known.openingLocked
+            ? known.openingQty
+            : input.openingQty;
+        const openingSource =
+          known.openingLocked && openingQty === known.openingQty ? 'carried' : 'typed';
         const pts = known.pts;
         await tx
           .insert(stockStatementLines)
@@ -551,7 +602,7 @@ export class StockStatementsService implements OnModuleInit {
             statementId: row.id,
             productId: input.productId,
             openingQty,
-            openingSource: known.openingLocked ? 'carried' : 'typed',
+            openingSource,
             purchaseQty: input.purchaseQty,
             freeQty: input.freeQty,
             secondaryQty: input.secondaryQty,
@@ -565,6 +616,7 @@ export class StockStatementsService implements OnModuleInit {
             targetWhere: sql`${stockStatementLines.deletedAt} is null`,
             set: {
               openingQty,
+              openingSource,
               purchaseQty: input.purchaseQty,
               freeQty: input.freeQty,
               secondaryQty: input.secondaryQty,
@@ -576,7 +628,45 @@ export class StockStatementsService implements OnModuleInit {
           });
       }
       await this.retotal(tx, row);
-      if (row.status === 'pending')
+      if (head) {
+        const [approved] = await tx
+          .select()
+          .from(stockStatements)
+          .where(eq(stockStatements.id, row.id));
+        await this.writeSales(tx, approved!);
+        const kept = await this.applyClosingToNext(tx, p, approved!, true);
+        await this.audit.record(tx, p, 'stock_statement.overridden', {
+          entityType: 'stock_statement',
+          entityId: row.id,
+          before: { lines: before },
+          after: {
+            reason: reason?.trim(),
+            status: row.status,
+            lines: inputs.map((input) => {
+              const known = byId.get(input.productId);
+              const figured = figureLine({
+                openingQty: input.openingQty ?? 0,
+                purchaseQty: input.purchaseQty,
+                freeQty: input.freeQty,
+                secondaryQty: input.secondaryQty,
+                frsQty: input.frsQty,
+                pts: known?.pts ?? null,
+              });
+              return {
+                productId: input.productId,
+                name: known?.name ?? '',
+                openingQty: input.openingQty ?? 0,
+                purchaseQty: input.purchaseQty,
+                freeQty: input.freeQty,
+                secondaryQty: input.secondaryQty,
+                frsQty: input.frsQty,
+                closingQty: figured.closingQty,
+              };
+            }),
+            kept,
+          },
+        });
+      } else if (row.status === 'pending')
         await this.audit.record(tx, p, 'stock_statement.edited', {
           entityType: 'stock_statement',
           entityId: row.id,
@@ -643,7 +733,7 @@ export class StockStatementsService implements OnModuleInit {
           .from(stockStatements)
           .where(eq(stockStatements.id, row.id));
         await this.writeSales(tx, done!);
-        await this.applyClosingToNext(tx, done!);
+        await this.applyClosingToNext(tx, p, done!);
         return this.sheet(tx, p, done!);
       }
       await tx
@@ -857,6 +947,7 @@ export class StockStatementsService implements OnModuleInit {
 
   private async mayEdit(tx: Tx, p: Principal, row: StatementRow) {
     if (p.roles.includes('system_admin')) return false;
+    if (p.roles.includes('distribution_head')) return row.status === 'approved';
     if ((await this.dateLocked(tx, p, row)) && !row.editOpen) return false;
     if (
       (await this.isFiller(tx, p, row.stockistId)) &&
@@ -926,7 +1017,12 @@ export class StockStatementsService implements OnModuleInit {
     await this.retotal(tx, row);
   }
 
-  private async applyClosingToNext(tx: Tx, row: StatementRow) {
+  private async applyClosingToNext(
+    tx: Tx,
+    p: Principal,
+    row: StatementRow,
+    intoDecided = false,
+  ): Promise<{ month: string; name: string }[]> {
     const nextKey = nextMonth(String(row.month).slice(0, 10));
     const [next] = await tx
       .select()
@@ -939,11 +1035,30 @@ export class StockStatementsService implements OnModuleInit {
         ),
       )
       .limit(1);
-    if (!next || next.status === 'pending' || next.status === 'approved') return;
+    if (!next) return [];
+    if (!intoDecided && (next.status === 'pending' || next.status === 'approved')) return [];
+    const stored = await tx
+      .select({
+        productId: stockStatementLines.productId,
+        openingSource: stockStatementLines.openingSource,
+      })
+      .from(stockStatementLines)
+      .where(
+        and(eq(stockStatementLines.statementId, next.id), isNull(stockStatementLines.deletedAt)),
+      );
+    const typed = new Set(
+      stored.filter((l) => l.openingSource === 'typed').map((l) => l.productId),
+    );
     const closings = await this.merged(tx, row.id);
+    const kept: { month: string; name: string }[] = [];
     let wrote = false;
     for (const line of closings) {
-      if (line.closingQty == null) continue;
+      const closing = line.closingQty ?? (intoDecided && line.onSheet ? 0 : null);
+      if (closing == null) continue;
+      if (typed.has(line.productId)) {
+        if (intoDecided) kept.push({ month: String(next.month).slice(0, 7), name: line.name });
+        continue;
+      }
       wrote = true;
       await tx
         .insert(stockStatementLines)
@@ -952,7 +1067,7 @@ export class StockStatementsService implements OnModuleInit {
           companyId: next.companyId,
           statementId: next.id,
           productId: line.productId,
-          openingQty: line.closingQty,
+          openingQty: closing,
           openingSource: 'carried',
           purchaseQty: 0,
           freeQty: 0,
@@ -965,10 +1080,55 @@ export class StockStatementsService implements OnModuleInit {
         .onConflictDoUpdate({
           target: [stockStatementLines.statementId, stockStatementLines.productId],
           targetWhere: sql`${stockStatementLines.deletedAt} is null`,
-          set: { openingQty: line.closingQty, openingSource: 'carried' },
+          set: { openingQty: closing, openingSource: 'carried' },
         });
     }
     if (wrote) await this.retotal(tx, next);
+    if (!intoDecided) return [];
+    if (wrote || kept.length) await this.noticeCarry(tx, p, row, next, kept);
+    if (!wrote) return kept;
+    const [fresh] = await tx.select().from(stockStatements).where(eq(stockStatements.id, next.id));
+    if (fresh!.status === 'approved') await this.writeSales(tx, fresh!);
+    return [...kept, ...(await this.applyClosingToNext(tx, p, fresh!, true))];
+  }
+
+  private async noticeCarry(
+    tx: Tx,
+    p: Principal,
+    source: StatementRow,
+    next: StatementRow,
+    kept: { month: string; name: string }[],
+  ) {
+    const stockist = await this.stockistName(tx, source.stockistId);
+    const seat = await this.fillerSeat(tx, next.stockistId);
+    const recipients = new Set(seat?.userIds ?? []);
+    if (next.status === 'pending' && next.approvalRequestId) {
+      const [req] = await tx
+        .select({ step: approvalRequests.currentStep, state: approvalRequests.state })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.id, next.approvalRequestId));
+      if (req?.state === 'pending') {
+        const approver = await this.stepUser(tx, next.approvalRequestId, req.step);
+        if (approver) recipients.add(approver);
+      }
+    }
+    const names = kept.map((k) => k.name);
+    const data = {
+      month: String(source.month).slice(0, 7),
+      nextMonth: String(next.month).slice(0, 7),
+      stockistName: stockist,
+      kept: names.length ? names.slice(0, 5).join(', ') : '',
+    };
+    for (const recipientId of recipients) {
+      await this.notifications.notify(tx, p, {
+        type: 'stock_statement.overridden',
+        recipientId,
+        entityType: 'stock_statement',
+        entityId: next.id,
+        dedupeKey: `stock_statement.overridden:${source.id}:${next.id}:${source.version}:${recipientId}`,
+        data,
+      });
+    }
   }
 
   private async priorStatement(tx: Tx, row: StatementRow) {
@@ -1230,6 +1390,7 @@ export class StockStatementsService implements OnModuleInit {
       )
       .limit(1);
     const tz = (await companySettings(tx, p)).timezone;
+    const prior = await this.closingByProduct(tx, await this.priorStatement(tx, row));
     return {
       id: row.id,
       stockistId: row.stockistId,
@@ -1272,6 +1433,8 @@ export class StockStatementsService implements OnModuleInit {
         pts: l.pts,
         openingQty: l.openingQty,
         openingLocked: l.openingLocked,
+        priorClosing: prior.has(l.productId) ? prior.get(l.productId)! : null,
+        openingBreak: prior.has(l.productId) && l.openingQty !== prior.get(l.productId),
         purchaseQty: l.purchaseQty,
         freeQty: l.freeQty,
         secondaryQty: l.secondaryQty,

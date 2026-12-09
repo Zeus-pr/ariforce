@@ -162,6 +162,11 @@ export function render(type: NotificationType, d: NotifyData): { title: string; 
         title: 'Stock statement rejected',
         body: `The ${s(d.month)} stock statement for ${s(d.stockistName) || 'the stockist'} was rejected by ${who}.${reason(d)}`,
       };
+    case 'stock_statement.overridden':
+      return {
+        title: 'Stock sheet corrected',
+        body: `${s(d.month)} for ${s(d.stockistName) || 'a stockist'} was corrected.${d.nextMonth ? ` ${s(d.nextMonth)} opening changed.` : ''}${d.kept ? ` ${s(d.kept)} kept a typed opening.` : ''}${reason(d)}`,
+      };
     case 'doctor.occasion':
       return {
         title: s(d.title).slice(0, 120) || 'Doctor dates coming up',
