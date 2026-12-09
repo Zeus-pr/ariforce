@@ -31,6 +31,7 @@ export const NOTIFICATION_TYPES = [
   'stock_statement.submitted',
   'stock_statement.approved',
   'stock_statement.rejected',
+  'stock_statement.overridden',
 ] as const;
 export const NotificationType = z.enum(NOTIFICATION_TYPES).meta({ id: 'NotificationType' });
 export type NotificationType = z.infer<typeof NotificationType>;

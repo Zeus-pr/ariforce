@@ -9,6 +9,8 @@ export type StatementLine = {
   pts: number | null;
   openingQty: number | null;
   openingLocked: boolean;
+  priorClosing?: number | null;
+  openingBreak?: boolean;
   purchaseQty: number;
   freeQty: number;
   secondaryQty: number;
@@ -125,10 +127,11 @@ export const saveLines = (
     secondaryQty: number;
     frsQty: number;
   }[],
+  reason?: string,
 ) =>
   call<Statement>(`/v1/stock-statements/${id}/lines`, {
     method: 'POST',
-    body: JSON.stringify({ version, lines }),
+    body: JSON.stringify({ version, lines, ...(reason ? { reason } : {}) }),
   });
 
 export const requestUnlock = (id: string) =>

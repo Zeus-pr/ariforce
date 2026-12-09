@@ -64,7 +64,7 @@ export class StockStatementsController {
     @Param('id') id: string,
     @Body(new ZodPipe(StockStatementSave)) b: z.infer<typeof StockStatementSave>,
   ) {
-    return this.svc.save(p, id, b.version, b.lines);
+    return this.svc.save(p, id, b.version, b.lines, b.reason);
   }
 
   @Post(':id/unlock')

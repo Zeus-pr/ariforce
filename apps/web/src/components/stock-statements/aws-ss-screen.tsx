@@ -78,7 +78,8 @@ type Draft = {
 
 export function AwsSsScreen() {
   const { role } = useRole();
-  const viewOnly = role === 'distribution_head';
+  const head = role === 'distribution_head';
+  const viewOnly = head;
   const [stockists, setStockists] = useState<StockistOption[] | null>(null);
   const [stockistId, setStockistId] = useState('');
   const [month, setMonth] = useState(monthNow);
@@ -96,6 +97,8 @@ export function AwsSsScreen() {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [editing, setEditing] = useState(false);
+  const [overriding, setOverriding] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
   const versionRef = useRef(0);
 
   function refreshLists() {
@@ -284,13 +287,16 @@ export function AwsSsScreen() {
     if (!lines.length) return;
     setBusy('save');
     setError(null);
-    const send = (version: number) => saveLines(sheet.id, version, lines);
+    const send = (version: number) =>
+      saveLines(sheet.id, version, lines, overriding ? overrideReason.trim() : undefined);
     try {
       const next = await send(versionRef.current);
       versionRef.current = next.version;
       setSheet(next);
       setDrafts({});
       setSaved(true);
+      setOverriding(false);
+      setOverrideReason('');
     } catch (e) {
       const code = (e as { code?: string }).code;
       if (code === 'VERSION_CONFLICT') {
@@ -302,6 +308,8 @@ export function AwsSsScreen() {
           setSheet(next);
           setDrafts({});
           setSaved(true);
+          setOverriding(false);
+          setOverrideReason('');
           return;
         } catch {
           setSheet(fresh);
@@ -438,9 +446,11 @@ export function AwsSsScreen() {
 
   useEffect(() => {
     setEditing(false);
+    setOverriding(false);
   }, [sheet?.id, sheet?.status]);
   const fieldsOpen =
-    !viewOnly && !!sheet && sheet.editable && (sheet.status !== 'pending' || editing);
+    overriding ||
+    (!viewOnly && !!sheet && sheet.editable && (sheet.status !== 'pending' || editing));
   const history = (sheet?.history ?? []).filter(
     (h) => historyStatus === 'all' || h.status === historyStatus,
   );
@@ -562,19 +572,29 @@ export function AwsSsScreen() {
               >
                 History
               </Button>
-              {!viewOnly && (
+              {(!viewOnly || overriding) && (
                 <FileButton
                   label={sheet.aws.status === 'confirmed' ? 'Replace AWS' : 'Upload AWS'}
                   disabled={!fieldsOpen || busy != null}
                   onFile={(f) => void upload('aws', f)}
                 />
               )}
-              {!viewOnly && (
+              {(!viewOnly || overriding) && (
                 <FileButton
                   label={sheet.ss.status === 'confirmed' ? 'Replace SS' : 'Upload SS'}
                   disabled={!fieldsOpen || busy != null}
                   onFile={(f) => void upload('ss', f)}
                 />
+              )}
+              {head && sheet.status === 'approved' && !overriding && (
+                <Button
+                  type="button"
+                  className="h-9"
+                  disabled={busy != null}
+                  onClick={() => setOverriding(true)}
+                >
+                  Override
+                </Button>
               )}
               {!viewOnly && sheet.canDecide && !editing && (
                 <Button
@@ -586,15 +606,41 @@ export function AwsSsScreen() {
                   Edit
                 </Button>
               )}
-              {!viewOnly && (
+              {(!viewOnly || overriding) && (
                 <Button
                   type="button"
                   variant="outline"
                   className="h-9"
-                  disabled={!fieldsOpen || busy != null || !Object.keys(drafts).length}
+                  disabled={
+                    !fieldsOpen ||
+                    busy != null ||
+                    !Object.keys(drafts).length ||
+                    (overriding && overrideReason.trim().length < 1)
+                  }
                   onClick={() => void save()}
                 >
-                  {busy === 'save' ? 'Saving…' : saved ? 'Saved' : 'Save draft'}
+                  {busy === 'save'
+                    ? 'Saving…'
+                    : saved
+                      ? 'Saved'
+                      : overriding
+                        ? 'Save override'
+                        : 'Save draft'}
+                </Button>
+              )}
+              {overriding && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9"
+                  disabled={busy != null}
+                  onClick={() => {
+                    setOverriding(false);
+                    setOverrideReason('');
+                    setDrafts({});
+                  }}
+                >
+                  Cancel
                 </Button>
               )}
               {!viewOnly && (
@@ -618,6 +664,24 @@ export function AwsSsScreen() {
                 Export
               </Button>
             </div>
+            {overriding && (
+              <div className="flex max-w-xl flex-col gap-2">
+                <label className="flex flex-col gap-1 text-sm">
+                  Reason
+                  <Input
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Why this month is being corrected"
+                    maxLength={500}
+                  />
+                </label>
+                <p className="text-sm text-muted-foreground">
+                  Closing and the rupee columns follow the quantities. A negative closing is
+                  refused. Later months that still carry this closing are updated. An opening
+                  someone typed is left, and that sheet shows it no longer matches.
+                </p>
+              </div>
+            )}
             {(sheet.aws.status === 'confirmed' || sheet.ss.status === 'confirmed') && (
               <div className="flex flex-wrap gap-3">
                 {sheet.aws.status === 'confirmed' && (
@@ -821,6 +885,11 @@ export function AwsSsScreen() {
                       title={line.name}
                     >
                       <span className="block truncate">{line.name}</span>
+                      {line.openingBreak && line.priorClosing != null && (
+                        <span className="block text-xs text-destructive">
+                          Last month closed {line.priorClosing}. This opening was kept.
+                        </span>
+                      )}
                     </th>
                     <td className="border-r-2 px-1 text-muted-foreground">{line.packSize}</td>
                     <Qty
@@ -828,7 +897,7 @@ export function AwsSsScreen() {
                       col={0}
                       tone={groups[0].cell}
                       value={line.openingQty}
-                      locked={!fieldsOpen || line.openingLocked}
+                      locked={!fieldsOpen || (!overriding && line.openingLocked)}
                       onChange={(v) => setQty(line, 'openingQty', v)}
                     />
                     <Money tone={groups[0].cell} value={line.openingValue} edge />
