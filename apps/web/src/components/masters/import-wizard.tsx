@@ -24,7 +24,8 @@ import {
 } from '@ariforce/ui/components/table';
 import { cn } from '@ariforce/ui/lib/utils';
 import { MASTERS, normHeader, type FieldDef, type MasterKind } from './config';
-import { LookupsProvider, useLookups, type Lookups } from './lookups';
+import { checkRows } from './import-rows';
+import { LookupsProvider, useLookups } from './lookups';
 
 const SKIP = '__skip';
 const STEPS = ['Upload', 'Match columns', 'Review', 'Import'] as const;
@@ -91,69 +92,6 @@ function autoMatch(fields: FieldDef[], headers: string[]): Record<string, number
   return out;
 }
 
-/** Resolve a lookup cell by code or name (case-insensitive). */
-function resolver(lk: Lookups, type: FieldDef['type']) {
-  const list =
-    type === 'hq'
-      ? lk.territories.filter((t) => t.level === 'headquarter')
-      : type === 'town'
-        ? lk.territories.filter((t) => t.level === 'territory')
-        : type === 'territory'
-          ? lk.territories
-          : type === 'specialty'
-            ? lk.specialties
-            : type === 'category'
-              ? lk.categories
-              : [];
-  const map = new Map<string, string>();
-  for (const r of list) {
-    map.set(normHeader(r.name), r.id);
-    if ('code' in r) map.set(normHeader(r.code), r.id);
-  }
-  return (v: string) => map.get(normHeader(v));
-}
-
-function check(
-  kind: MasterKind,
-  sheet: Sheet,
-  mapping: Record<string, number | null>,
-  lk: Lookups,
-): Checked[] {
-  const cfg = MASTERS[kind];
-  const resolvers = Object.fromEntries(cfg.fields.map((f) => [f.key, resolver(lk, f.type)]));
-  return sheet.rows.map((cells, i) => {
-    const errors: string[] = [];
-    const body: Record<string, unknown> = { location: null };
-    for (const f of cfg.fields) {
-      const col = mapping[f.key];
-      const raw = col == null ? '' : (cells[col] ?? '').trim();
-      if (!raw) {
-        body[f.key] = f.required ? '' : null;
-        continue;
-      }
-      if (['territory', 'specialty', 'category'].includes(f.type)) {
-        const id = resolvers[f.key]!(raw);
-        if (!id) errors.push(`${f.label} “${raw}” not found`);
-        body[f.key] = id ?? null;
-      } else body[f.key] = f.type === 'pincode' ? raw.replace(/\s/g, '') : raw;
-    }
-    const parsed = cfg.create.safeParse(body);
-    if (!parsed.success)
-      for (const issue of parsed.error.issues) {
-        const f = cfg.fields.find((x) => x.key === issue.path[0]);
-        const label = f?.label ?? String(issue.path[0]);
-        const msg =
-          f?.type === 'pincode'
-            ? `${label} must be 6 digits`
-            : issue.code === 'too_small' || body[f?.key ?? ''] === ''
-              ? `${label} is required`
-              : `${label}: ${issue.message}`;
-        if (!errors.some((e) => e.startsWith(label))) errors.push(msg);
-      }
-    return { line: i + 2, ok: errors.length === 0, errors, body };
-  });
-}
-
 function downloadTemplate(kind: MasterKind) {
   const cols = MASTERS[kind].fields.map((f) => f.label);
   const blob = new Blob([cols.join(',') + '\n'], { type: 'text/csv' });
@@ -205,7 +143,7 @@ function Wizard({ kind }: { kind: MasterKind }) {
   const input = useRef<HTMLInputElement>(null);
 
   const results = useMemo(
-    () => (sheet && step >= 2 ? check(kind, sheet, mapping, lk) : []),
+    () => (sheet && step >= 2 ? checkRows(kind, sheet.rows, mapping, lk) : []),
     [sheet, step, kind, mapping, lk],
   );
   const valid = results.filter((r) => r.ok).length;
