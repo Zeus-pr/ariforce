@@ -27451,6 +27451,13 @@
           "companyName": {
             "type": "string"
           },
+          "divisionName": {
+            "description": "Open field-force division for this person. Null when they are not in one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "email": {
             "type": "string",
             "format": "email",
@@ -27512,6 +27519,7 @@
           "id",
           "companyId",
           "companyName",
+          "divisionName",
           "email",
           "name",
           "employeeCode",
