@@ -5163,6 +5163,8 @@ export interface components {
        */
       companyId: string;
       companyName: string;
+      /** @description Open field-force division for this person. Null when they are not in one. */
+      divisionName: string | null;
       /** Format: email */
       email: string;
       name: string;

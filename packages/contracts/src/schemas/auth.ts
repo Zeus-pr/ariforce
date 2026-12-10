@@ -26,6 +26,9 @@ export const Me = z
     id: Id,
     companyId: Id,
     companyName: z.string(),
+    divisionName: z.string().nullable().meta({
+      description: 'Open field-force division for this person. Null when they are not in one.',
+    }),
     email: z.email(),
     name: z.string(),
     employeeCode: z.string().nullable(),

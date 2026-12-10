@@ -102,6 +102,7 @@ export const me: Me = {
   id: '01930000-0000-7000-8000-000000000301',
   companyId: COMPANY_ID,
   companyName: 'ARIGHNA PHARMA PVT. LTD. (demo)',
+  divisionName: null,
   email: 'director@demo.ariforce.in',
   name: 'Demo Director',
   employeeCode: 'DIR001',

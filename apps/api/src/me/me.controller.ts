@@ -1,8 +1,8 @@
 import { Controller, Get, NotFoundException } from '@nestjs/common';
 import type { Me, Permission, Role } from '@ariforce/contracts';
 import { isRetiredRole } from '@ariforce/contracts';
-import { companies, roles, users } from '@ariforce/db';
-import { asc, eq, isNull } from 'drizzle-orm';
+import { companies, divisions, roles, userDivisionMembers, users } from '@ariforce/db';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { CurrentPrincipal, RequirePermissions } from '../auth/decorators';
 import type { Principal } from '../auth/principal';
 import { TenantService } from '../common/tenant.service';
@@ -18,10 +18,24 @@ export class MeController {
       const [u] = await tx.select().from(users).where(eq(users.id, p.userId));
       const [c] = await tx.select({ name: companies.name }).from(companies);
       if (!u || !c) throw new NotFoundException();
+      const memberships = await tx
+        .select({ name: divisions.name })
+        .from(userDivisionMembers)
+        .innerJoin(divisions, eq(divisions.id, userDivisionMembers.divisionId))
+        .where(
+          and(
+            eq(userDivisionMembers.userId, p.userId),
+            isNull(userDivisionMembers.endedOn),
+            isNull(userDivisionMembers.deletedAt),
+            isNull(divisions.deletedAt),
+          ),
+        )
+        .orderBy(asc(divisions.name));
       return {
         id: u.id,
         companyId: u.companyId,
         companyName: c.name,
+        divisionName: memberships.map((row) => row.name).join(', ') || null,
         email: u.email,
         name: u.name,
         employeeCode: u.employeeCode,
