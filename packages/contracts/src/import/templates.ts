@@ -237,6 +237,7 @@ export function mapImportRow(
       body = {
         name: str(r.name),
         territoryId: ref(r, 'territory', lk.territory, true, errs),
+        localTerritoryId: str(r.local_territory_id),
         qualification: str(r.qualification),
         specialtyId: ref(r, 'specialty', lk.specialty, false, errs),
         categoryId: ref(r, 'category', lk.category, false, errs),

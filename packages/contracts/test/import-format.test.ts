@@ -38,6 +38,18 @@ describe('one import row format (gap #1)', () => {
     );
     expect(c.body).toMatchObject({ location: { lat: 1, lng: 2 } });
   });
+  it('preserves the separate local territory ID from the web import payload', () => {
+    const hqId = '01930000-0000-7000-8000-000000000101';
+    const localTerritoryId = '01930000-0000-7000-8000-000000000103';
+    const result = mapImportRow(
+      'doctors',
+      { name: 'Dr. X', territoryId: hqId, localTerritoryId },
+      lk,
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result.body).toMatchObject({ territoryId: hqId, localTerritoryId });
+  });
   it('reports errors by template column', () => {
     const r = mapImportRow(
       'doctors',
