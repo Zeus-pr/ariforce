@@ -254,6 +254,7 @@ export function mapImportRow(
       body = {
         name: str(r.name),
         territoryId: ref(r, 'territory', lk.territory, true, errs),
+        ...(entity === 'chemists' ? { localTerritoryId: str(r.local_territory_id) } : {}),
         gstin: str(r.gstin)?.toUpperCase() ?? null,
         drugLicenseNo: str(r.drug_license_no),
         ...address(),

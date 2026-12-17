@@ -50,6 +50,24 @@ describe('one import row format (gap #1)', () => {
     expect(result.errors).toEqual([]);
     expect(result.body).toMatchObject({ territoryId: hqId, localTerritoryId });
   });
+  it('preserves chemist local territory IDs without adding them to stockists', () => {
+    const hqId = '01930000-0000-7000-8000-000000000101';
+    const localTerritoryId = '01930000-0000-7000-8000-000000000103';
+    const chemist = mapImportRow(
+      'chemists',
+      { name: 'Chemist', territoryId: hqId, localTerritoryId },
+      lk,
+    );
+    const stockist = mapImportRow(
+      'stockists',
+      { name: 'Stockist', territoryId: hqId, localTerritoryId },
+      lk,
+    );
+
+    expect(chemist.errors).toEqual([]);
+    expect(chemist.body).toMatchObject({ territoryId: hqId, localTerritoryId });
+    expect(stockist.body).not.toHaveProperty('localTerritoryId');
+  });
   it('reports errors by template column', () => {
     const r = mapImportRow(
       'doctors',
