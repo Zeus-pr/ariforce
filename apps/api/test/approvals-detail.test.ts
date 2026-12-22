@@ -19,11 +19,12 @@ const PASSWORD = process.env.DEMO_PASSWORD ?? 'ariforce-demo-pass';
 const YEAR = 2001 + (Date.now() % 20);
 const EM = `${YEAR}-07`;
 const TPM = '2027-06';
-// Leave may start at most at the end of this year: first Monday of December.
-const LY = new Date().getFullYear();
-let LMON = `${LY}-12-01`;
+// Leave must be within the 14-day backdate window and on or before 31 Dec of this year.
+const TODAY_IST = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+const LSTEP = TODAY_IST.slice(5) <= '12-25' ? 864e5 : -864e5;
+let LMON = TODAY_IST;
 while (new Date(`${LMON}T00:00:00Z`).getUTCDay() !== 1)
-  LMON = new Date(Date.parse(`${LMON}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
+  LMON = new Date(Date.parse(`${LMON}T00:00:00Z`) + LSTEP).toISOString().slice(0, 10);
 const TAG = uuidv7().slice(-6).toUpperCase();
 
 class FakeStorage {
