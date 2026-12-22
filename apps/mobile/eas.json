@@ -1,0 +1,38 @@
+{
+  "cli": {
+    "version": ">= 16.0.0"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://ariforce-api.arighnapharma.com",
+        "EXPO_PUBLIC_AUTH_ORIGIN": "https://ariforce.arighnapharma.com",
+        "EXPO_PUBLIC_DCR_V2_FIELDS": "1"
+      },
+      "channel": "development"
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://ariforce-api.arighnapharma.com",
+        "EXPO_PUBLIC_AUTH_ORIGIN": "https://ariforce.arighnapharma.com",
+        "EXPO_PUBLIC_DCR_V2_FIELDS": "1"
+      },
+      "channel": "preview"
+    },
+    "production": {
+      "android": { "buildType": "apk" },
+      "uploadSourceMaps": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://ariforce-api.arighnapharma.com",
+        "EXPO_PUBLIC_AUTH_ORIGIN": "https://ariforce.arighnapharma.com",
+        "EXPO_PUBLIC_DCR_V2_FIELDS": "1"
+      },
+      "channel": "production"
+    }
+  }
+}
